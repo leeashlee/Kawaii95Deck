@@ -8,7 +8,7 @@ Before=sleep.target
 [Service]
 Type=oneshot
 # The pause lets it draw the combo screen. "-": Notes usually isn't running.
-ExecStart=-/usr/bin/pkill --signal USR1 -x rgds-notes
+ExecStart=-/usr/bin/pkill --signal USR1 -x "rgds-notes|notes.py"
 ExecStart=/usr/bin/sleep 0.4
 
 [Install]

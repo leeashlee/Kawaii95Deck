@@ -63,7 +63,8 @@ class Keyboard:
             self.at -= 1
 
     def press(self, key):
-        """Returns "enter", "back" or "extra" for whoever opened the keyboard, or None."""
+        """Returns "enter", "back" or "extra" for whoever opened the keyboard, or None. (L2 and R2
+        are theirs too: button() returns "lineup" or "linedown".)"""
         if key in ("enter", "back", "extra"):
             return key
         if key == "shift":
@@ -125,6 +126,8 @@ class Keyboard:
             self.at = min(len(self.text), self.at + 1)
         elif key == "backtab":
             self.at = max(0, self.at - 1)
+        elif key in ("lineup", "linedown"):
+            return key
         elif held:
             return None
         elif key == "b":

@@ -214,8 +214,8 @@ def event(timeout):
         key = KEYS.get(word(16))
         if key == "tab" and raw[24] & 3:                                 # with Shift (L1)
             key = "backtab"
-        if raw[25] & 0x0c:                                               # with Super: only Y is for us
-            key = "y" if key == "x" else None
+        if raw[25] & 0x0c:                                               # with Super: Y, L2 and R2
+            key = {"x": "y", "up": "lineup", "down": "linedown"}.get(key)
         return "key", key, bool(raw[13])                                 # True: held, repeating
     if kind in (MOUSEDOWN, MOUSEUP) or kind == MOUSEMOVE and word(16):   # moving counts if pressed
         what = {MOUSEDOWN: "tap", MOUSEUP: "lift", MOUSEMOVE: "drag"}[kind]

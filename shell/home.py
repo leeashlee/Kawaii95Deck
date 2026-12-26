@@ -26,10 +26,12 @@ TILES = [
     ("Terminal", "A plain shell on the handheld.", "Always here if something breaks."),
     ("Settings", "Sound, brightness, Wi-Fi, battery.", ""),
 ]
-# What a tile opens: the app's name in sway, and the command. Notes and Videos run in the terminal
-# until they get their own screens; Videos does the YouTube search too. Settings is part of Home.
+HERE = os.path.dirname(os.path.realpath(__file__))
+TESTING = " ".join(f"{k}={v}" for k, v in os.environ.items() if k.startswith("RGDS_NOTES_"))
+# What a tile opens: the app's name in sway, and the command. Videos runs in the terminal until it
+# gets its own screens, and does the YouTube search too. Settings is part of Home.
 OPENS = {
-    "Notes": ("rgds-notes", "foot -a rgds-notes rgds-notes"),
+    "Notes": ("notes", f"env {TESTING} {HERE}/notes.py"),
     "Web": ("dillo", "dillo"),
     "YouTube": ("rgds-videos", "foot -a rgds-videos rgds-videos"),
     "Videos": ("rgds-videos", "foot -a rgds-videos rgds-videos"),
@@ -209,7 +211,7 @@ def main():
                     settings.leave()
                     menu, armed = (0 if menu is None else None), 0
                 else:
-                    sway.run("fullscreen toggle")
+                    sway.fullscreen()
             draw()
             continue
         if settings.open:
