@@ -79,3 +79,30 @@ If slot B was not the active slot, boot nibOS and run `sudo nibos-bootctl try B`
 
 1. A Jellyfin client, as a list like `Videos`, playing in mpv.
 2. The custom shell: a gamepad launcher using both screens, in place of fuzzel.
+
+## Credits and licences
+
+This runs on [nibOS](https://github.com/abradburne/nibos) by abradburne: its kernel, boot path and
+`nibos-bootctl` (none of them in this repository), and much of what it worked out about the RG DS+.
+These files are copied or adapted from nibOS and stay under its licence, the GNU GPL version 3 or
+later ([LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt)):
+
+| File | From nibOS |
+|---|---|
+| `files/usr/lib/nibos/board.conf` | Copied |
+| `files/etc/systemd/system.conf.d/50-nibos-watchdog.conf` | Copied |
+| `files/usr/lib/systemd/system-sleep/rgds-unbind` | Adapted from `nibos-unbind` |
+| `files/usr/share/wireplumber/wireplumber.conf.d/50-rgds.conf` | Adapted from `50-nibos.conf` |
+| `files/etc/systemd/logind.conf.d/50-rgds.conf` | Adapted from `50-nibos.conf` |
+| `files/etc/systemd/sleep.conf.d/50-rgds.conf` | Adapted from `50-nibos.conf` |
+| `files/etc/systemd/user/rgds-speakers-keepalive.service` | Adapted from `nibos-audio.service` |
+
+Also from others:
+
+- `files/usr/share/alsa/ucm2/Rockchip/rk817-sound/HiFi.conf`: from
+  [alsa-ucm-conf](https://github.com/alsa-project/alsa-ucm-conf), with one line added
+  ([LICENSES/alsa-ucm-conf.txt](LICENSES/alsa-ucm-conf.txt)).
+- The fonts in `files/usr/share/fonts/rgds`: SIL Open Font License, texts next to them.
+
+Not included, because they can't be shared as files: the icon, sticker and wallpaper art, and the
+amp maker's tuning. The shell works without the pictures.
