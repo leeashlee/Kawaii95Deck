@@ -82,10 +82,14 @@ If slot B was not the active slot, boot nibOS and run `sudo nibos-bootctl try B`
 
 ## Credits and licences
 
+Copyright (C) 2026 Noel Tugy. This project is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version. It comes with no warranty.
+The full text is in [LICENSE](LICENSE). The parts from others that keep their own licence are below.
+
 This runs on [nibOS](https://github.com/abradburne/nibos) by abradburne: its kernel, boot path and
 `nibos-bootctl` (none of them in this repository), and much of what it worked out about the RG DS+.
-These files are copied or adapted from nibOS and stay under its licence, the GNU GPL version 3 or
-later ([LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt)):
+These files are copied or adapted from nibOS, which has the same licence:
 
 | File | From nibOS |
 |---|---|
