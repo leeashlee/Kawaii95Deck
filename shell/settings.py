@@ -13,6 +13,11 @@ MIN_PERCENT = 2                                                # board.conf: NIB
 PROTECT_UV = 4100000                                           # board.conf: NIBOS_BATTERY_PROTECT_UV
 STEP, EVERY = 5, 3
 TABS = "Basics", "Network", "Power", "System"
+TAB_PICTURES = "volume", "web", "power", "info"
+PICTURES = {"Volume": "volume", "Output": "output", "Top screen": "sun", "Bottom screen": "sun", "Wi-Fi": "server",
+            "Choose a network": "list", "Tailscale": "web", "Address": "card", "Charge": "battery",
+            "Battery protect": "shield", "Memory": "puzzle", "Card (/data)": "inbox", "System (/)": "terminal",
+            "Sleep": "sleep", "Restart": "heart", "Power off": "power", "nibOS": "nibos", "Fedora": "info"}
 LIST = 4                                                       # networks shown at once
 SLIDE = "Left and right change it, or drag it."
 
@@ -554,16 +559,12 @@ class Settings:
 
     def draw_top(self, w, rows, now):
         clock, _, wifi, vpn, battery = now
-        ground(w)
+        ground(w, wall=True)
         strip(w, "settings", (clock, battery, vpn, wifi))
-        window(w, 24, 84, 560, 320, "battery.exe")
-        well(w, 59, 172, 128, 128)
-        w.text(123, 220, "icon", SOFT, 28, "middle")
+        window(w, 24, 84, 560, 320, "battery.exe", picture="battery")
+        icon(w, 59, 172, "battery", 128)
         w.text(215, 150, (read(BATTERY + "capacity") or "?") + "%", INK, 128, face="number")
         w.text(215, 310, read(BATTERY + "status"), INK)
-        window(w, 24, 434, 970, 302, TABS[self.tab].lower(), True)
-        well(w, 59, 523, 184, 184)
-        w.text(151, 598, "icon", SOFT, 28, "middle")
         if self.picked is None:
             release = dict(line.split("=", 1) for line in read("/etc/os-release").splitlines() if "=" in line)
             slot = "B" if "root-b" in read("/proc/cmdline") else "A"
@@ -571,17 +572,22 @@ class Settings:
                                 "The bars show how much is used.")
         else:
             _, name, _, line, more, _ = rows[self.picked]
+        window(w, 24, 434, 970, 302, TABS[self.tab].lower(), True, PICTURES[name])
+        well(w, 59, 523, 184, 184)
+        icon(w, 87, 551, PICTURES[name], 128)
         w.text(275, 540, name, INK, 48)
         w.text(275, 608, line, INK, 30)
         w.text(275, 658, more, GOLD if self.armed else SOFT, 30)
+        sticker(w, 926, 672, "branch")
+        sticker(w, 898, 371, "fox")
         w.send()
 
     def draw_password(self, w, now):
         clock, _, wifi, vpn, battery = now
         text, again = self.keys.text, self.wrong and self.wrong[0] == self.asked[0]
-        ground(w)
+        ground(w, wall=True)
         strip(w, "settings", (clock, battery, vpn, wifi))
-        window(w, 24, 84, 970, 652, "join a network")
+        window(w, 24, 84, 970, 652, "join a network", picture="server")
         w.text(64, 180, self.short(self.asked[0], 30), INK, 48)
         w.text(64, 262, "Password", SOFT, 30)
         field(w, 64, 312, 890, 200, "•" * len(text) if self.hidden else text, self.keys.at)
@@ -592,15 +598,18 @@ class Settings:
 
     def draw_bottom(self, w, rows):
         ground(w)
-        window(w, 24, 20, 970, 632, "control panel")
+        window(w, 24, 20, 970, 632, "control panel", picture="settings")
+        sticker(w, 896, 0, "bear")
         button(w, 49, 166, 920, 450)
         for i, name in enumerate(TABS):
             x, y, width, height = self.tab_at(i, i == self.tab)
             w.box(x, y, width, height, TITLE2 if i == self.tab else WELL, LINE)
             w.fill(x + 3, y + 3, width - 6, 4, HI)
             w.fill(x + 3, y + 3, 4, height - 6, HI)
-            w.text(x + width // 2, y + 17, name, TITLEINK if i == self.tab else SOFT, 32, "middle",
-                   face="title" if i == self.tab else None)
+            face = "title" if i == self.tab else "text"
+            x += (width - 52 - w.wide(name, 32, name, face=face)) // 2
+            icon(w, x, y + (height - 40) // 2, TAB_PICTURES[i], 40)
+            w.text(x + 52, y + 17, name, TITLEINK if i == self.tab else SOFT, 32, face=face)
         for i, (row, place) in enumerate(zip(rows, self.places(rows))):
             self.draw_row(w, row, place, i == self.picked)
         taskbar(w, "Home", (("(L) (R)", "tabs"), ("(A)", "select"), ("(B)", "back")))
@@ -614,11 +623,11 @@ class Settings:
         if kind in ("slider", "button", "tile"):
             button(w, x, y, width, height, on)
         if kind == "tile":
-            well(w, x + 55, y + 22, 96, 96)
+            icon(w, x + 55, y + 22, PICTURES[label], 96)
             asking = on and self.armed and value
             w.text(x + width // 2, y + 130, value if asking else label, GOLD if asking else INK, 32, "middle")
             return
-        well(w, x + 23, y + (height - 64) // 2, 64, 64)
+        icon(w, x + 23, y + (height - 64) // 2, PICTURES[label], 64)
         if kind == "meter":
             w.text(x + 107, y + 16, label, INK)
             w.text(x + 855, y + 16, value, SOFT, 32, "right")
@@ -636,7 +645,7 @@ class Settings:
         w.text(x + 862, y + 26, "?" if value is None else f"{value}%", INK, 32, "right")
 
     def draw_list(self, w):
-        window(w, 132, 116, 754, 556, "choose a network", True)
+        window(w, 132, 116, 754, 556, "choose a network", True, "list")
         count = len(self.nets)
         if self.scanning:
             w.text(868, 130, "Looking...", TITLEINK, 28, "right")

@@ -153,7 +153,8 @@ class Keyboard:
     def draw(self):
         w = self.window
         ground(w)
-        window(w, 24, 20, 970, 632, "keyboard")
+        window(w, 24, 20, 970, 632, "keyboard", True, "terminal")
+        sticker(w, 886, 0, "duck")
         taskbar(w, "Back", (("(X)", "shift"), ("(Y)", "space"), ("(B)", "delete")))
         words = {"shift": ("shift", "Shift", "SHIFT")[self.shift], "signs": "abc" if self.signs else "#*[ ]",
                  "enter": self.enter, "back": "Back", "extra": self.extra}

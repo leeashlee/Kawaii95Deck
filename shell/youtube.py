@@ -73,7 +73,7 @@ def helper():
                 found = {"urls": [p["url"] for p in parts], "height": parts[0].get("height"),
                          "agent": (parts[0].get("http_headers") or {}).get("User-Agent", "")}
         except Exception as err:
-            found = {"error": re.sub(r"^ERROR: (\[[^]]*\] )?([\w-]{11}: )?", "", clean(err))}
+            found = {"error": re.sub(r"^ERROR: (\[[^]]*\] )?([\w-]{11}: )?", "", clean(err)).split("; please report")[0]}
         with writing:
             answers.write(json.dumps([number, found]) + "\n")
             answers.flush()
@@ -308,7 +308,7 @@ class YouTube:
         self.since = time.monotonic()
         if self.at >= 0:
             self.first = max(self.at - ROWS + 1, min(self.at, self.first))
-        if not self.wanted:
+        if self.found and not self.wanted:                      # keeps "Searching..." and "Nothing found."
             self.say()
 
     def ready(self, video):
@@ -521,9 +521,9 @@ class YouTube:
     def draw(self):
         clock, _, wifi, vpn, battery = self.now
         w = self.top
-        ground(w)
+        ground(w, wall=True)
         strip(w, "youtube", (clock, battery, vpn, wifi))
-        window(w, 24, 84, 970, 652, "youtube.exe")
+        window(w, 24, 84, 970, 652, "youtube.exe", picture="youtube")
         if self.keys:
             w.text(64, 180, "Search YouTube", INK, 48)
             w.text(64, 262, "What are you looking for?", SOFT, 30)
@@ -550,10 +550,11 @@ class YouTube:
 
     def draw_list(self, w):
         ground(w)
-        window(w, 24, 20, 970, 632, "results")
+        window(w, 24, 20, 970, 632, "results", picture="list")
+        sticker(w, 886, 0, "fish")
         count, on = len(self.found), self.at < 0
         if count > ROWS:
-            w.text(974, 34, f"{self.first + 1}-{min(count, self.first + ROWS)} of {count}", TITLEINK, 28, "right")
+            w.text(872, 34, f"{self.first + 1}-{min(count, self.first + ROWS)} of {count}", TITLEINK, 28, "right")
         well(w, *FIELD, on)
         w.text(71, 118, w.fit(self.query, 32, 690), INK, 32)
         button(w, *FIND)
@@ -566,7 +567,10 @@ class YouTube:
             well(w, 61, y + 14, 124, 70)
             word = ("wait" if video == self.wanted else "" if video != self.on else
                     "paused" if self.player.paused else "on")
-            w.text(123, y + 34, word or "video", RING if word else SOFT, 24, "middle")
+            if word:
+                w.text(123, y + 34, word, RING, 24, "middle")
+            else:
+                w.picture(91, y + 17, "youtube", 64)
             wide = w.text(949, y + 30, long, INK, 32, "right")
             w.text(205, y + 30, w.fit(title, 32, 724 - wide), INK, 32)
         busy = self.on or self.wanted

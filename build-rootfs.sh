@@ -65,6 +65,12 @@ chmod 0755 "$R"/usr/local/bin/*
 # Home and its programs.
 install -d "$R/usr/local/lib/rgds-shell"
 install -m 0644 /src/cyberdeck/shell/*.py "$R/usr/local/lib/rgds-shell/"
+if [ -d /src/cyberdeck/shell/icons ]; then                 # the art isn't in git (make-icons.py)
+    install -d "$R/usr/local/lib/rgds-shell/icons"
+    install -m 0644 /src/cyberdeck/shell/icons/*.bgra "$R/usr/local/lib/rgds-shell/icons/"
+else
+    echo "No shell/icons: the shell will show empty boxes for them."
+fi
 for f in home notes youtube; do chmod 0755 "$R/usr/local/lib/rgds-shell/$f.py"; done
 for f in "$R"/usr/local/lib/rgds-shell/*.py; do          # ready-made bytecode: it starts sooner
     chroot "$R" python3 -m py_compile "${f#"$R"}"

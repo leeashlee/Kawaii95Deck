@@ -156,6 +156,25 @@ def has(face, letter):
     return T.TTF_GlyphIsProvided32(open_font(face, 32), ord(letter))
 
 
+ICONS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "icons")
+
+
+@functools.lru_cache(None)
+def picture(name, width):
+    """A picture from make-icons.py, or None. It's mapped, not read: the programs share its memory,
+    and the kernel can drop it when memory is short."""
+    try:
+        with open(f"{ICONS}/{name}-{width}.bgra", "rb") as f:
+            memory = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_COPY)
+    except (OSError, ValueError):
+        return None
+    kind = 0x16161804 if width == 1024 else 0x16362004          # a wallpaper has no see-through parts
+    s = S.SDL_CreateRGBSurfaceWithFormatFrom(c.addressof(c.c_char.from_buffer(memory)), width,
+                                             len(memory) // (4 * width), 32, 4 * width, kind)
+    check(s, name)
+    return s, memory
+
+
 class Window:
     inks = {}
 
@@ -201,6 +220,13 @@ class Window:
         self.fill(x, y, w, h, line)
         self.fill(x + width, y + width, w - 2 * width, h - 2 * width, color)
 
+    def picture(self, x, y, name, width):
+        """Draw a picture. False if there's no such file."""
+        found = picture(name, width)
+        if found:
+            S.SDL_UpperBlit(found[0], None, self.s, c.byref(Rect(x, y, 0, 0)))
+        return bool(found)
+
     def text(self, x, y, words, color, size=32, align="left", mono=False, face=None):
         """Words with their line's top at y; x is the left, the middle or the right end.
         Returns how wide they are."""
@@ -231,10 +257,10 @@ class Window:
         T.TTF_MeasureUTF8(self.pick(words, size, mono), words.encode(), width, None, c.byref(count))
         return count.value
 
-    def wide(self, words, size, whole, mono=True):
+    def wide(self, words, size, whole, mono=True, face=None):
         """How wide the words are, drawn as part of the whole line."""
         width = c.c_int()
-        T.TTF_MeasureUTF8(self.pick(whole, size, mono), words.encode(), 1 << 20, c.byref(width), None)
+        T.TTF_MeasureUTF8(self.pick(whole, size, mono and not face, face), words.encode(), 1 << 20, c.byref(width), None)
         return width.value
 
     def fit(self, words, size, width):

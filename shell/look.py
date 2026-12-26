@@ -85,9 +85,22 @@ def status():
             charge + "%" + ("+" if read(BATTERY + "status") == "Charging" else ""))
 
 
-def ground(w):
+def ground(w, wall=False):
+    """The dots, or the theme's wallpaper."""
+    if wall and w.picture(0, 0, "wall-moon" if theme == "moon" else "wall-light", 1024):
+        return
     w.fill(0, 0, 1024, 768, GROUND)
     w.fills(dots(), DOTS)
+
+
+def icon(w, x, y, name, size):
+    """An icon; an empty well where its picture is missing, as the art isn't in git."""
+    if not w.picture(x, y, name, size):
+        well(w, x, y, size, size)
+
+
+def sticker(w, x, y, name, size=96):
+    w.picture(x, y, name, size)
 
 
 @functools.lru_cache(1)
@@ -128,13 +141,15 @@ def well(w, x, y, width, height, on=False, color=WELL):
         ring(w, x, y, width, height)
 
 
-def window(w, x, y, width, height, title, two=False):
+def window(w, x, y, width, height, title, two=False, picture=None):
     w.fill(x + 6, y + height, width, 6, LINE)                  # its shadow
     w.fill(x + width, y + 6, 6, height, LINE)
     w.box(x, y, width, height, PAPER, LINE)
     edges(w, x, y, width, height, HI, LOW)
     w.fill(x + 3, y + 3, width - 6, 53, TITLE2 if two else TITLE)
     w.fill(x + 3, y + 56, width - 6, 3, LINE)
+    if picture and w.picture(x + 21, y + 9, picture, 40):
+        x += 54
     w.text(x + 21, y + 10, title, TITLEINK, face="title")
 
 

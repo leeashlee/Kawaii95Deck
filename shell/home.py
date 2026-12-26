@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Home, on both screens, in the Kawaii 95 look (look.py). The icons and pictures come later.
+"""Home, on both screens, in the Kawaii 95 look (look.py).
 
 The D-pad or a tap picks a tile, and the top screen previews it. A, or a tap on the picked tile,
 opens it; closing the app brings Home back (sway.py), and so does the Home button, which leaves the
@@ -47,6 +47,7 @@ POWER = [
     ("Switch to nibOS", "Again for nibOS",
      "sudo -n /usr/local/bin/nibos-bootctl try A && sudo -n systemctl reboot"),
 ]
+PICTURES = "theme", "sleep", "heart", "power", "nibos"            # the rows' icons
 WARN = {"Switch to nibOS": "nibOS will then start every time."}  # shown up top while it asks
 STEADY = 0.35                                                  # a second press sooner is a bounce
 PATIENCE = 20                                                  # seconds an app gets to show up
@@ -59,20 +60,23 @@ def tile_at(i):
 
 def draw_top(w, sel, now, note=""):
     clock, date, wifi, vpn, battery = now
-    ground(w)
+    ground(w, wall=True)
     strip(w, "kawaii 95", (battery, vpn, wifi))
-    window(w, 24, 84, 620, 285, "clock.exe")
+    window(w, 24, 84, 620, 285, "clock.exe", picture="clock")
     w.text(52, 118, clock, INK, 160, face="number")
     w.text(52, 303, date, INK)
-    well(w, 448, 168, 168, 168)
-    w.text(532, 234, "picture", SOFT, 28, "middle")
+    w.box(448, 168, 168, 168, SKY, LINE)
+    sticker(w, 468, 213, "bunny", 128)
     name, line, state = TILES[sel]
-    window(w, 24, 402, 970, 334, name.lower() + ".exe", True)
+    window(w, 24, 402, 970, 334, name.lower() + ".exe", True, name.lower())
     well(w, 59, 499, 200, 200)
-    w.text(159, 582, "icon", SOFT, 28, "middle")
+    icon(w, 95, 535, name.lower(), 128)
     w.text(295, 526, name, INK, 48)
     w.text(295, 594, line, INK, 30)
     w.text(295, 644, note or state, GOLD if note else SOFT, 30)
+    sticker(w, 548, 60, "cloud")
+    sticker(w, 924, 352, "sakura")
+    sticker(w, 902, 664, "butterfly")
     w.send()
 
 
@@ -89,18 +93,18 @@ def draw_menu(w, at, armed):
     for i, (name, confirm, _) in enumerate([("Theme: " + theme_name(), "", "")] + POWER):
         x, y, width, height = row_at(i)
         button(w, x, y, width, height, i == at)
-        well(w, x + 14, y + 12, 64, 64)
+        icon(w, x + 14, y + 12, PICTURES[i], 64)
         w.text(x + 98, y + 24, confirm if armed and i == at else name, GOLD if armed and i == at else INK)
 
 
 def draw_bottom(w, sel, menu=None, armed=False):
     ground(w)
-    window(w, 24, 20, 970, 632, "menu")
+    window(w, 24, 20, 970, 632, "menu", picture="heart")
+    sticker(w, 886, 0, "strawberry")
     for i, (name, *_) in enumerate(TILES):
         x, y, width, height = tile_at(i)
         button(w, x, y, width, height, i == sel)
-        well(w, x + 44, y + 28, 128, 128)
-        w.text(x + 108, y + 76, "icon", SOFT, 28, "middle")
+        icon(w, x + 44, y + 28, name.lower(), 128)
         w.text(x + 108, y + 180, name, INK, 32, "middle")
     taskbar(w, "Start", (("(A)", "open"), ("(B)", "back")), menu is not None)
     if menu is not None:
