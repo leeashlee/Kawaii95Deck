@@ -48,6 +48,7 @@ for lib, name, result, args in (
         (S, "SDL_PushEvent", c.c_int, [P]),
         (T, "TTF_Init", c.c_int, []),
         (T, "TTF_OpenFont", P, [c.c_char_p, c.c_int]),
+        (T, "TTF_MeasureUTF8", c.c_int, [P, c.c_char_p, c.c_int, P, P]),
         (T, "TTF_RenderUTF8_Blended", Surf, [P, c.c_char_p, Color])):
     f = getattr(lib, name)
     f.restype, f.argtypes = result, args
@@ -165,19 +166,44 @@ class Window:
         """Words with their line's top at y; x is the left, the middle or the right end."""
         if not words:
             return 0
-        key = size, mono
-        if key not in self.fonts:
-            path = ("/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf" if mono else
-                    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf")
-            self.fonts[key] = T.TTF_OpenFont(path.encode(), size)
-            check(self.fonts[key], path)
-        t = T.TTF_RenderUTF8_Blended(self.fonts[key], words.encode(), Color(*rgb(color), 255))
+        t = T.TTF_RenderUTF8_Blended(self.font(size, mono), words.encode(), Color(*rgb(color), 255))
         check(t, "text")
         w = t.contents.w
         x -= {"left": 0, "middle": w // 2, "right": w}[align]
         S.SDL_UpperBlit(t, None, self.s, c.byref(Rect(x, y, 0, 0)))
         S.SDL_FreeSurface(t)
         return w
+
+    def font(self, size, mono=False):
+        key = size, mono
+        if key not in self.fonts:
+            path = ("/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf" if mono else
+                    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf")
+            self.fonts[key] = T.TTF_OpenFont(path.encode(), size)
+            check(self.fonts[key], path)
+        return self.fonts[key]
+
+    def fits(self, words, size, width):
+        """How many of these characters fit in width."""
+        count = c.c_int()
+        T.TTF_MeasureUTF8(self.font(size), words.encode(), width, None, c.byref(count))
+        return count.value
+
+    def fit(self, words, size, width):
+        """The words, cut to fit in width."""
+        if self.fits(words, size, width) >= len(words):
+            return words
+        return words[:max(0, self.fits(words, size, width - size))].rstrip() + "…"
+
+    def lines(self, words, size, width, most):
+        """The words in up to this many lines, broken at spaces."""
+        found = []
+        while words and len(found) < most - 1 and (n := self.fits(words, size, width)) < len(words):
+            cut = words.rfind(" ", 0, n + 1)
+            cut = cut if cut > 0 else max(1, n)
+            found.append(words[:cut])
+            words = words[cut:].lstrip()
+        return found + ([self.fit(words, size, width)] if words else [])
 
     def send(self):
         request(self.face, 1, P(self.buffer), c.c_int(0), c.c_int(0))          # attach

@@ -11,7 +11,9 @@ HOME = {"DSI-2": "1", "DSI-1": "2"}                             # screen: Home's
 TOP, BOTTOM = HOME
 OURS = {"Home, top": TOP, "Home, menu": BOTTOM}                 # Home's windows, by title
 BUTTONS = {"F11": "start", "Home": "home"}                      # sway's bindings for them (50-rgds.conf)
-FULL = {"mpv", "notes"}                                                  # apps that lose it on the way here
+FULL = {"mpv", "notes", "youtube"}                                                  # apps that lose it on the way here
+
+OWN = {"notes", "youtube"}                                       # the shell's own programs
 
 
 def connect():
@@ -125,15 +127,16 @@ class Sway:
         return {name(w) for o in outputs.values() for w in windows(o) if w["pid"] != os.getpid()}
 
     def show(self, *apps):
-        """Bring these apps to the front, if they're open. False if none is."""
+        """Bring these apps to the front, if they're open, the last one on top. False if none is."""
         outputs = self.outputs()
-        found = [(name(w), w["id"]) for screen in HOME for w in windows(outputs[screen])   # below last
-                 if w["pid"] != os.getpid()]
-        for app in apps:
-            for its, window in found:
-                if its == app:
-                    self.run(f"[con_id={window}] focus")
-        return any(its in apps for its, _ in found)
+        front = {}
+        for screen in HOME:                                    # the bottom one last: it gets the buttons
+            for app in apps:
+                for w in windows(outputs[screen]):
+                    if name(w) == app and w["pid"] != os.getpid():
+                        front[screen] = w["id"]
+        self.run(*(f"[con_id={window}] focus" for window in front.values()))
+        return bool(front)
 
     def focused(self):
         """True if the buttons go to Home."""
@@ -141,8 +144,8 @@ class Sway:
                    if w["pid"] == os.getpid())
 
     def fullscreen(self):
-        """What Start does to an app. Notes always fills its screens."""
-        if not any(w["focused"] and name(w) == "notes" for o in self.outputs().values() for w in windows(o)):
+        """What Start does to an app. The shell's own always fill their screens."""
+        if not any(w["focused"] and name(w) in OWN for o in self.outputs().values() for w in windows(o)):
             self.run("fullscreen toggle")
 
     def home(self):
