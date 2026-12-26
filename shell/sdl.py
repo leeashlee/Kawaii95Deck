@@ -44,6 +44,7 @@ for lib, name, result, args in (
         (S, "SDL_FreeSurface", None, [Surf]),
         (S, "SDL_ShowCursor", c.c_int, [c.c_int]),
         (S, "SDL_WaitEventTimeout", c.c_int, [P, c.c_int]),
+        (S, "SDL_PushEvent", c.c_int, [P]),
         (T, "TTF_Init", c.c_int, []),
         (T, "TTF_OpenFont", P, [c.c_char_p, c.c_int]),
         (T, "TTF_RenderUTF8_Blended", Surf, [P, c.c_char_p, Color])):
@@ -91,7 +92,7 @@ class Screen:
                           c.c_uint32(1), None, makes="shm", version=1)
 
 
-QUIT, WINDOW, KEYDOWN, MOUSEDOWN, FINGERDOWN = 0x100, 0x200, 0x300, 0x401, 0x700
+QUIT, WINDOW, KEYDOWN, MOUSEDOWN, FINGERDOWN, OURS = 0x100, 0x200, 0x300, 0x401, 0x700, 0x8000
 KEYS = {82: "up", 81: "down", 80: "left", 79: "right", 40: "a", 41: "b", 44: "x"}   # scancodes
 
 
@@ -184,6 +185,11 @@ class Window:
         W.wl_display_dispatch_queue_pending(Screen.display, Screen.queue)
 
 
+def wake():
+    """Make event() return "woken". Safe to call from another thread."""
+    S.SDL_PushEvent((c.c_uint8 * 128)(*OURS.to_bytes(4, "little")))
+
+
 def event(timeout):
     """The next event as (kind, ...), or None after timeout ms."""
     raw = (c.c_uint8 * 128)()
@@ -191,12 +197,14 @@ def event(timeout):
         return None
     word = lambda at: int.from_bytes(bytes(raw[at:at + 4]), "little")
     kind = word(0)
-    if kind == QUIT or kind == WINDOW and raw[12] == 14:                 # 14: asked to close
+    if kind == QUIT:                                                     # told to stop (SIGTERM)
         return "quit",
+    if kind == OURS:
+        return "woken",
     if kind == WINDOW:
         return "window", word(8), raw[12]
     if kind == KEYDOWN:
-        return "key", KEYS.get(word(16))
+        return "key", KEYS.get(word(16)), bool(raw[13])                  # True: held, repeating
     if kind == MOUSEDOWN:
         return "tap", word(8), word(20), word(24)
     if kind == FINGERDOWN:                                               # 0 to 1 across the window

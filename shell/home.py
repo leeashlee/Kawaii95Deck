@@ -1,16 +1,19 @@
 #!/usr/bin/python3 -I
 """Home test: where things go on the two screens, in plain boxes. The Kawaii 95 look comes later.
 
-The D-pad or a tap picks a tile, and the top screen previews it. Opening apps, the Start menu and
-the theme switch are later steps. Hold B to close. Positions are the mockup's, in real pixels.
+The D-pad or a tap picks a tile, and the top screen previews it. A, or a tap on the picked tile,
+opens it; closing the app brings Home back (sway.py). Home itself doesn't close with B. The Start
+menu and the theme switch are later steps. Positions are the mockup's, in real pixels.
 """
 import os, sys, time
 BORN = time.monotonic()
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import sdl
+from sway import Sway
 
 INK, SOFT, LINE = "#e0def4", "#908caa", "#6e6a86"
 GROUND, PAPER, BAR, WELL, SEL, RING = "#191724", "#1f1d2e", "#403d52", "#26233a", "#524f67", "#ebbcba"
+GOLD = "#f6c177"
 TILES = [
     ("Notes", "Your encrypted notes.", "4 presses open them."),
     ("Web", "Pages open up here, on the top screen.", "Needs Wi-Fi."),
@@ -21,6 +24,17 @@ TILES = [
     ("Terminal", "A plain shell on the handheld.", "Always here if something breaks."),
     ("Settings", "Sound, brightness, Wi-Fi, battery.", ""),
 ]
+# What a tile opens: the app's name in sway, and the command. Notes, Videos and Settings run in the
+# terminal until they get their own screens; Videos does the YouTube search too.
+OPENS = {
+    "Notes": ("rgds-notes", "foot -a rgds-notes rgds-notes"),
+    "Web": ("dillo", "dillo"),
+    "YouTube": ("rgds-videos", "foot -a rgds-videos rgds-videos"),
+    "Videos": ("rgds-videos", "foot -a rgds-videos rgds-videos"),
+    "Terminal": ("foot", "foot"),
+    "Settings": ("rgds-settings", "foot -a rgds-settings rgds-settings"),
+}
+PATIENCE = 20                                                  # seconds an app gets to show up
 COLUMNS = 4
 BATTERY = "/sys/class/power_supply/rk817-battery/"
 
@@ -55,7 +69,7 @@ def tile_at(i):
     return 49 + i % COLUMNS * 235, 103 + i // COLUMNS * 268, 217, 250
 
 
-def draw_top(w, sel, now):
+def draw_top(w, sel, now, note=""):
     clock, date, wifi, vpn, battery = now
     w.fill(0, 0, 1024, 768, GROUND)
     w.fill(0, 0, 1024, 56, PAPER)
@@ -76,7 +90,7 @@ def draw_top(w, sel, now):
     w.text(159, 582, "icon", SOFT, 28, "middle")
     w.text(295, 526, name, INK, 48)
     w.text(295, 594, line, INK, 30)
-    w.text(295, 644, state, SOFT, 30)
+    w.text(295, 644, note or state, GOLD if note else SOFT, 30)
     w.send()
 
 
@@ -116,34 +130,62 @@ def main():
     (tx, ty), (bx, by) = sorted(sdl.screens(), key=lambda at: at[1])[:2]
     top, bottom = sdl.Window("Home, top", tx, ty), sdl.Window("Home, menu", bx, by)
     sdl.S.SDL_RaiseWindow(bottom.win)
-    sel, now = 0, status()
-    draw_bottom(bottom, sel)
-    draw_top(top, sel, now)
+    sel, now, note = 0, status(), ""
+    waiting, until = None, 0                                    # the app being opened, and its deadline
+
+    def draw():
+        draw_bottom(bottom, sel)
+        draw_top(top, sel, now, note)
+
+    draw()
     print(f"ready in {time.monotonic() - BORN:.2f} s, {top.w}x{top.h} and {bottom.w}x{bottom.h}", flush=True)
+    sway = Sway(sdl.wake)
+    sway.settle(quietly=True)
     while True:
-        got = sdl.event(1000 * (10 - time.time() % 10))         # wakes every 10 s for the status
+        rest = 10 - time.time() % 10                            # wakes every 10 s for the status
+        got = sdl.event(1000 * (min(rest, max(0, until - time.monotonic())) if waiting else rest))
+        if waiting and time.monotonic() >= until:
+            waiting, note = None, "It didn't open. Press A to try again."
+            draw()
         if got is None:
             if status() != now:
                 now = status()
-                draw_top(top, sel, now)
+                draw_top(top, sel, now, note)
             continue
         if got[0] == "quit":
             return
-        pick = sel
+        if got[0] == "woken":                                   # a window opened, closed or moved
+            if waiting in sway.settle():
+                waiting, note = None, ""
+            draw()
+            continue
+        pick, go = sel, False
         if got[0] == "key" and got[1] in ("up", "down", "left", "right"):
             pick = move(sel, got[1])
+        elif got[0] == "key" and got[1] == "a" and not got[2]:
+            go = True
         elif got[0] == "tap" and got[1] == bottom.id:
             for i in range(len(TILES)):
                 x, y, width, height = tile_at(i)
                 if x <= got[2] < x + width and y <= got[3] < y + height:
-                    pick = i
+                    pick, go = i, i == sel
         elif got[0] == "window" and got[2] in (3, 5, 6):         # shown again, or resized
-            draw_bottom(bottom, sel)
-            draw_top(top, sel, now)
+            draw()
         if pick != sel:
             sel = pick
-            draw_bottom(bottom, sel)
-            draw_top(top, sel, now)
+            if not waiting:
+                note = ""
+            draw()
+        if go and not waiting:
+            name = TILES[sel][0]
+            if name not in OPENS:
+                note = "Not yet: the server comes first."
+            else:
+                app, command = OPENS[name]
+                if not sway.show(app):
+                    waiting, until, note = app, time.monotonic() + PATIENCE, f"Opening {name}..."
+                    sway.open(command)
+            draw()
 
 
 main()
