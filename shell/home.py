@@ -46,6 +46,7 @@ POWER = [
     ("Switch to nibOS", "Again for nibOS",
      "sudo -n /usr/local/bin/nibos-bootctl try A && sudo -n systemctl reboot"),
 ]
+WARN = {"Switch to nibOS": "nibOS will then start every time."}  # shown up top while it asks
 STEADY = 0.35                                                  # a second press sooner is a bounce
 PATIENCE = 20                                                  # seconds an app gets to show up
 COLUMNS = 4
@@ -190,6 +191,8 @@ def main():
         draw_top(top, sel, now, words())
 
     def words():
+        if menu is not None and armed and POWER[menu][0] in WARN:
+            return WARN[POWER[menu][0]]
         app = OPENS.get(TILES[sel][0], (None,))[0]
         return note or ("Open now. Press A to go back to it." if app in apps else "")
 
