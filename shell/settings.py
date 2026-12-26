@@ -554,15 +554,15 @@ class Settings:
 
     def draw_top(self, w, rows, now):
         clock, _, wifi, vpn, battery = now
-        w.fill(0, 0, 1024, 768, GROUND)
-        strip(w, "Settings", (clock, battery, vpn, wifi))
-        window(w, 24, 84, 560, 320, "Battery")
-        w.box(59, 172, 128, 128, WELL, LINE)
+        ground(w)
+        strip(w, "settings", (clock, battery, vpn, wifi))
+        window(w, 24, 84, 560, 320, "battery.exe")
+        well(w, 59, 172, 128, 128)
         w.text(123, 220, "icon", SOFT, 28, "middle")
-        w.text(215, 150, (read(BATTERY + "capacity") or "?") + "%", INK, 128, mono=True)
+        w.text(215, 150, (read(BATTERY + "capacity") or "?") + "%", INK, 128, face="number")
         w.text(215, 310, read(BATTERY + "status"), INK)
-        window(w, 24, 434, 970, 302, TABS[self.tab], True)
-        w.box(59, 523, 184, 184, WELL, LINE)
+        window(w, 24, 434, 970, 302, TABS[self.tab].lower(), True)
+        well(w, 59, 523, 184, 184)
         w.text(151, 598, "icon", SOFT, 28, "middle")
         if self.picked is None:
             release = dict(line.split("=", 1) for line in read("/etc/os-release").splitlines() if "=" in line)
@@ -579,25 +579,28 @@ class Settings:
     def draw_password(self, w, now):
         clock, _, wifi, vpn, battery = now
         text, again = self.keys.text, self.wrong and self.wrong[0] == self.asked[0]
-        w.fill(0, 0, 1024, 768, GROUND)
-        strip(w, "Settings", (clock, battery, vpn, wifi))
-        window(w, 24, 84, 970, 652, "Join a network")
+        ground(w)
+        strip(w, "settings", (clock, battery, vpn, wifi))
+        window(w, 24, 84, 970, 652, "join a network")
         w.text(64, 180, self.short(self.asked[0], 30), INK, 48)
         w.text(64, 262, "Password", SOFT, 30)
         field(w, 64, 312, 890, 200, "•" * len(text) if self.hidden else text, self.keys.at)
         w.text(64, 540, "It didn't connect. Check the password." if again else "It has at least 8 characters.",
                GOLD if again else SOFT, 30)
-        w.text(64, 600, "(L) (R) move the cursor", SOFT, 30)
+        hint(w, 64, 600, "(L) (R) move the cursor", SOFT)
         w.send()
 
     def draw_bottom(self, w, rows):
-        w.fill(0, 0, 1024, 768, GROUND)
-        window(w, 24, 20, 970, 632, "Control panel")
-        w.box(49, 166, 920, 450, PAPER, LINE)
+        ground(w)
+        window(w, 24, 20, 970, 632, "control panel")
+        button(w, 49, 166, 920, 450)
         for i, name in enumerate(TABS):
             x, y, width, height = self.tab_at(i, i == self.tab)
             w.box(x, y, width, height, TITLE2 if i == self.tab else WELL, LINE)
-            w.text(x + width // 2, y + 17, name, TITLEINK if i == self.tab else SOFT, 32, "middle")
+            w.fill(x + 3, y + 3, width - 6, 4, HI)
+            w.fill(x + 3, y + 3, 4, height - 6, HI)
+            w.text(x + width // 2, y + 17, name, TITLEINK if i == self.tab else SOFT, 32, "middle",
+                   face="title" if i == self.tab else None)
         for i, (row, place) in enumerate(zip(rows, self.places(rows))):
             self.draw_row(w, row, place, i == self.picked)
         taskbar(w, "Home", (("(L) (R)", "tabs"), ("(A)", "select"), ("(B)", "back")))
@@ -609,17 +612,17 @@ class Settings:
         kind, label, value = row[:3]
         x, y, width, height = place
         if kind in ("slider", "button", "tile"):
-            w.box(x, y, width, height, SEL if on else PAPER, RING if on else LINE, 4 if on else 3)
+            button(w, x, y, width, height, on)
         if kind == "tile":
-            w.box(x + 55, y + 22, 96, 96, WELL, LINE)
+            well(w, x + 55, y + 22, 96, 96)
             asking = on and self.armed and value
             w.text(x + width // 2, y + 130, value if asking else label, GOLD if asking else INK, 32, "middle")
             return
-        w.box(x + 23, y + (height - 64) // 2, 64, 64, WELL, LINE)
+        well(w, x + 23, y + (height - 64) // 2, 64, 64)
         if kind == "meter":
             w.text(x + 107, y + 16, label, INK)
             w.text(x + 855, y + 16, value, SOFT, 32, "right")
-            w.box(x + 107, y + 64, 748, 44, WELL, LINE)
+            well(w, x + 107, y + 64, 748, 44)
             w.fill(x + 115, y + 72, round(732 * row[3]), 28, FILL)
             return
         w.text(x + 107, y + 26, label, SOFT if kind == "info" else INK, 30 if kind == "slider" else 32)
@@ -627,13 +630,13 @@ class Settings:
             w.text(x + 855, y + 26, value, INK, 32, "right")
             return
         cx, cy, cw, ch = self.cells(place)
-        w.box(cx, cy, cw, ch, WELL, LINE)
+        well(w, cx, cy, cw, ch)
         for i in range(20):
             w.fill(cx + 12 + round(i * 20.3), cy + 12, 16, ch - 24, FILL if i < (value or 0) / STEP else WELL)
         w.text(x + 862, y + 26, "?" if value is None else f"{value}%", INK, 32, "right")
 
     def draw_list(self, w):
-        window(w, 132, 116, 754, 556, "Choose a network")
+        window(w, 132, 116, 754, 556, "choose a network", True)
         count = len(self.nets)
         if self.scanning:
             w.text(868, 130, "Looking...", TITLEINK, 28, "right")
@@ -644,7 +647,7 @@ class Settings:
         for i, (name, bars, note, _) in enumerate(self.nets[self.first:self.first + LIST]):
             x, y, width, height = self.row_at(i)
             on = self.first + i == self.at
-            w.box(x, y, width, height, SEL if on else PAPER, RING if on else LINE, 4 if on else 3)
+            button(w, x, y, width, height, on)
             for b in range(4):
                 tall = 12 + b * 8
                 w.fill(x + 23 + b * 12, y + 60 - tall, 8, tall, INK if b < bars else LOW)
@@ -653,5 +656,5 @@ class Settings:
             w.text(x + width - 20, y + 24, note, GOLD if name in (self.joining, self.trouble) else SOFT, 28, "right")
         for i, (place, words) in enumerate(((self.AGAIN, "Scan again"), (self.CLOSE, "Close"))):
             on = self.at == count + i
-            w.box(*place, SEL if on else PAPER, RING if on else LINE, 4 if on else 3)
+            button(w, *place, on)
             w.text(place[0] + place[2] // 2, place[1] + 11, words, INK, 30, "middle")

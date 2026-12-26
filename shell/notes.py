@@ -31,7 +31,7 @@ PASSPHRASE = 700, 695, 300, 60
 NEW, CHANGE = (49, 582, 300, 56), (369, 582, 300, 56)
 LIST, ROW = 5, 96
 PAUSE = 1.5                                                    # seconds without typing: save
-SIZE, TALL, ACROSS, LINES = 32, 44, 45, 12                     # the text of a note
+SIZE, TALL, ACROSS, LINES = 32, 44, 55, 12                     # the text of a note
 MOST = 200000
 WRONG = re.compile("not it|weren't|Too short|wrong|isn't|already|but not")    # lines to show in gold
 
@@ -497,25 +497,25 @@ class Notes:
         self.pad.take(self.screen == "combo" and bool(self.focused))
         clock, _, wifi, vpn, battery = self.now
         w = self.top
-        w.fill(0, 0, 1024, 768, GROUND)
-        strip(w, "Notes", (clock, battery, vpn, wifi))
+        ground(w)
+        strip(w, "notes", (clock, battery, vpn, wifi))
         getattr(self, "top_" + self.screen, self.top_say)(w)
         w.send()
         if self.keys:
             self.keys.draw()
             return
         w = self.bottom
-        w.fill(0, 0, 1024, 768, GROUND)
+        ground(w)
         getattr(self, "bottom_" + self.screen)(w)
         w.send()
 
     def top_say(self, w):
-        window(w, 142, 150, 740, 480, "Notes")
-        w.box(448, 240, 128, 128, WELL, LINE)
+        window(w, 142, 150, 740, 480, "notes.exe")
+        well(w, 448, 240, 128, 128)
         w.text(512, 288, "icon", SOFT, 28, "middle")
         w.text(512, 400, self.title, INK, 40, "middle")
         if self.screen == "combo":
-            w.box(182, 474, 660, 84, WELL, LINE)
+            well(w, 182, 474, 660, 84)
             for i in range(vault.PRESSES):
                 w.box(411 + i * 56, 499, 34, 34, FILL if i < len(self.got) else PAPER, LINE)
         w.text(512, 574 if self.screen == "combo" else 480, self.line, GOLD if WRONG.search(self.line) else SOFT,
@@ -523,15 +523,15 @@ class Notes:
 
     def top_text(self, w):
         text = self.keys.text
-        window(w, 24, 84, 970, 652, "Notes")
+        window(w, 24, 84, 970, 652, "notes.exe")
         w.text(64, 180, self.title, INK, 48)
         w.text(64, 262, self.line, GOLD if WRONG.search(self.line) else SOFT, 26)
         field(w, 64, 312, 890, 200, "•" * len(text) if self.hidden else text, self.keys.at)
-        w.text(64, 540, "(L) (R) move the cursor", SOFT, 30)
+        hint(w, 64, 540, "(L) (R) move the cursor", SOFT)
 
     def top_list(self, w):
-        window(w, 24, 84, 970, 652, "Your notes")
-        w.box(59, 181, 200, 200, WELL, LINE)
+        window(w, 24, 84, 970, 652, "notes.exe")
+        well(w, 59, 181, 200, 200)
         w.text(159, 264, "icon", SOFT, 28, "middle")
         name, line = "", ""
         if self.at < len(self.names):
@@ -556,33 +556,33 @@ class Notes:
         for i, (start, words) in enumerate(rows[self.from_row:self.from_row + LINES]):
             words = "".join(c if c.isprintable() else " " for c in words)
             w.text(64, 152 + i * TALL, words, INK, SIZE, mono=True)
-        step = w.text(0, -100, "0" * 20, INK, SIZE, mono=True) / 20
-        w.fill(62 + round((self.keys.at - rows[row][0]) * step), 152 + (row - self.from_row) * TALL, 4, 40, RING)
-        w.text(64, 690, "(L1) (R1) letters   (L2) (R2) lines", SOFT, 26)
+        words = rows[row][1]
+        w.fill(62 + w.wide(words[:self.keys.at - rows[row][0]], SIZE, words), 152 + (row - self.from_row) * TALL, 4, 40, RING)
+        hint(w, 64, 690, "(L1) (R1) letters   (L2) (R2) lines", SOFT)
         if len(rows) > LINES:
             w.text(954, 690, f"line {row + 1} of {len(rows)}", SOFT, 26, "right")
 
     def bottom_say(self, w):
-        window(w, 24, 20, 970, 632, "Notes")
+        window(w, 24, 20, 970, 632, "your notes")
         taskbar(w, "Close", ())
 
     def bottom_busy(self, w):
-        window(w, 24, 20, 970, 632, "Notes")
+        window(w, 24, 20, 970, 632, "your notes")
         w.text(512, 310, "One moment...", SOFT, 32, "middle")
 
     def bottom_combo(self, w):
-        window(w, 24, 20, 970, 632, "Combo")
+        window(w, 24, 20, 970, 632, "unlock" if self.title.endswith("locked") else "combo")
         w.text(512, 98, "Use the real buttons, or tap these.", SOFT, 30, "middle")
         for _, words, x, y, width, height in SPOTS:
-            w.box(x, y, width, height, PAPER, LINE)
+            button(w, x, y, width, height)
             w.text(x + width // 2, y + height // 2 - 19, words, INK, 30, "middle")
         taskbar(w, "Close", ())
         if self.other:
-            w.box(*PASSPHRASE, PAPER, LINE)
+            button(w, *PASSPHRASE)
             w.text(850, 707, "Use passphrase", INK, 30, "middle")
 
     def bottom_list(self, w):
-        window(w, 24, 20, 970, 632, "Notes")
+        window(w, 24, 20, 970, 632, "your notes")
         count = len(self.names)
         if count > LIST:
             w.text(974, 34, f"{self.first + 1}-{min(count, self.first + LIST)} of {count}", TITLEINK, 28, "right")
@@ -590,12 +590,12 @@ class Notes:
             w.text(59, 120, "Nothing here yet.", SOFT, 32)
         for i, name in enumerate(self.names[self.first:self.first + LIST]):
             on = self.first + i == self.at
-            w.box(49, 94 + i * ROW, 920, 84, SEL if on else PAPER, RING if on else LINE, 4 if on else 3)
-            w.box(63, 104 + i * ROW, 64, 64, WELL, LINE)
+            button(w, 49, 94 + i * ROW, 920, 84, on)
+            well(w, 63, 104 + i * ROW, 64, 64)
             w.text(147, 116 + i * ROW, name if len(name) < 42 else name[:41] + "…", INK)
         for i, (place, words) in enumerate(((NEW, "New note"), (CHANGE, "Change combo"))):
             on = self.at == count + i
-            w.box(*place, SEL if on else PAPER, RING if on else LINE, 4 if on else 3)
+            button(w, *place, on)
             w.text(place[0] + 150, place[1] + 10, words, INK, 30, "middle")
         taskbar(w, "Home", (("(X)", "new"), ("(A)", "open"), ("(B)", "back")))
 

@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Home test: where things go on the two screens, in plain boxes. The Kawaii 95 look comes later.
+"""Home, on both screens, in the Kawaii 95 look (look.py). The icons and pictures come later.
 
 The D-pad or a tap picks a tile, and the top screen previews it. A, or a tap on the picked tile,
 opens it; closing the app brings Home back (sway.py), and so does the Home button, which leaves the
@@ -59,16 +59,16 @@ def tile_at(i):
 
 def draw_top(w, sel, now, note=""):
     clock, date, wifi, vpn, battery = now
-    w.fill(0, 0, 1024, 768, GROUND)
-    strip(w, "Home", (battery, vpn, wifi))
-    window(w, 24, 84, 620, 285, "Clock")
-    w.text(52, 143, clock, INK, 128, mono=True)
+    ground(w)
+    strip(w, "kawaii 95", (battery, vpn, wifi))
+    window(w, 24, 84, 620, 285, "clock.exe")
+    w.text(52, 118, clock, INK, 160, face="number")
     w.text(52, 303, date, INK)
-    w.box(448, 168, 168, 168, WELL, LINE)
+    well(w, 448, 168, 168, 168)
     w.text(532, 234, "picture", SOFT, 28, "middle")
     name, line, state = TILES[sel]
-    window(w, 24, 402, 970, 334, name, True)
-    w.box(59, 499, 200, 200, WELL, LINE)
+    window(w, 24, 402, 970, 334, name.lower() + ".exe", True)
+    well(w, 59, 499, 200, 200)
     w.text(159, 582, "icon", SOFT, 28, "middle")
     w.text(295, 526, name, INK, 48)
     w.text(295, 594, line, INK, 30)
@@ -85,23 +85,21 @@ def row_at(i):
 
 
 def draw_menu(w, at, armed):
-    window(w, *MENU, "Start", True)
+    window(w, *MENU, "start", True)
     for i, (name, confirm, _) in enumerate([("Theme: " + theme_name(), "", "")] + POWER):
         x, y, width, height = row_at(i)
-        w.box(x, y, width, height, SEL if i == at else PAPER, RING if i == at else LINE)
-        w.box(x + 14, y + 12, 64, 64, WELL, LINE)
+        button(w, x, y, width, height, i == at)
+        well(w, x + 14, y + 12, 64, 64)
         w.text(x + 98, y + 24, confirm if armed and i == at else name, GOLD if armed and i == at else INK)
 
 
 def draw_bottom(w, sel, menu=None, armed=False):
-    w.fill(0, 0, 1024, 768, GROUND)
-    window(w, 24, 20, 970, 632, "Menu")
+    ground(w)
+    window(w, 24, 20, 970, 632, "menu")
     for i, (name, *_) in enumerate(TILES):
         x, y, width, height = tile_at(i)
-        if i == sel:
-            w.box(x - 7, y - 7, width + 14, height + 14, PAPER, RING, 4)
-        w.box(x, y, width, height, SEL if i == sel else PAPER, LINE)
-        w.box(x + 44, y + 28, 128, 128, WELL, LINE)
+        button(w, x, y, width, height, i == sel)
+        well(w, x + 44, y + 28, 128, 128)
         w.text(x + 108, y + 76, "icon", SOFT, 28, "middle")
         w.text(x + 108, y + 180, name, INK, 32, "middle")
     taskbar(w, "Start", (("(A)", "open"), ("(B)", "back")), menu is not None)

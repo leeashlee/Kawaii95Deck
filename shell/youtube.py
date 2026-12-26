@@ -239,7 +239,7 @@ class Player:
         color = lambda c: (lambda c: f"&H{c[5:7]}{c[3:5]}{c[1:3]}&")(sdl.COLORS[c])
         box = lambda x, y, w, h, c: (f"{{\\an7\\pos({x},{y})\\bord0\\shad0\\1c{color(c)}\\p1}}"
                                      f"m 0 0 l {w} 0 {w} {h} 0 {h}")
-        words = lambda x, y, text, c, an: (f"{{\\an{an}\\pos({x},{y})\\bord0\\shad0\\fnDejaVu Sans\\fs36\\q2"
+        words = lambda x, y, text, c, an: (f"{{\\an{an}\\pos({x},{y})\\bord0\\shad0\\fnDotGothic16\\fs46.3\\q2"
                                            f"\\1c{color(c)}}}" + re.sub(r"[{}\\]", " ", text))
         part = min(1, self.at / self.total) if self.total else 0
         self.tell(name="osd-overlay", id=1, format="ass-events", res_x=1024, res_y=768, data="\n".join((
@@ -521,14 +521,14 @@ class YouTube:
     def draw(self):
         clock, _, wifi, vpn, battery = self.now
         w = self.top
-        w.fill(0, 0, 1024, 768, GROUND)
-        strip(w, "YouTube", (clock, battery, vpn, wifi))
-        window(w, 24, 84, 970, 652, "YouTube")
+        ground(w)
+        strip(w, "youtube", (clock, battery, vpn, wifi))
+        window(w, 24, 84, 970, 652, "youtube.exe")
         if self.keys:
             w.text(64, 180, "Search YouTube", INK, 48)
             w.text(64, 262, "What are you looking for?", SOFT, 30)
             field(w, 64, 312, 890, 200, self.keys.text, self.keys.at)
-            w.text(64, 540, "(L) (R) move the cursor", SOFT, 30)
+            hint(w, 64, 540, "(L) (R) move the cursor", SOFT)
         else:
             y = 180
             if self.found and self.at >= 0:
@@ -549,21 +549,21 @@ class YouTube:
             self.draw_list(self.bottom)
 
     def draw_list(self, w):
-        w.fill(0, 0, 1024, 768, GROUND)
-        window(w, 24, 20, 970, 632, "YouTube")
+        ground(w)
+        window(w, 24, 20, 970, 632, "results")
         count, on = len(self.found), self.at < 0
         if count > ROWS:
             w.text(974, 34, f"{self.first + 1}-{min(count, self.first + ROWS)} of {count}", TITLEINK, 28, "right")
-        w.box(*FIELD, WELL, RING if on else LINE, 4 if on else 3)
+        well(w, *FIELD, on)
         w.text(71, 118, w.fit(self.query, 32, 690), INK, 32)
-        w.box(*FIND, PAPER, LINE)
+        button(w, *FIND)
         w.text(884, 118, "Search", INK, 32, "middle")
         if not count:
             w.text(71, 220, w.fit(self.note, 30, 870), GOLD if self.wrong else SOFT, 30)
         for i, (video, title, _, long, _) in enumerate(self.found[self.first:self.first + ROWS]):
             on, y = self.first + i == self.at, 187 + i * 112
-            w.box(49, y, 920, 98, SEL if on else PAPER, RING if on else LINE, 4 if on else 3)
-            w.box(61, y + 14, 124, 70, WELL, LINE)
+            button(w, 49, y, 920, 98, on)
+            well(w, 61, y + 14, 124, 70)
             word = ("wait" if video == self.wanted else "" if video != self.on else
                     "paused" if self.player.paused else "on")
             w.text(123, y + 34, word or "video", RING if word else SOFT, 24, "middle")
@@ -572,7 +572,7 @@ class YouTube:
         busy = self.on or self.wanted
         if self.player.playing:
             taskbar(w, "Stop", (("(X)", "pause"), ("(L) (R)", "10 seconds"), ("(B)", "stop")))
-            w.box(*PAUSE, PAPER, LINE)
+            button(w, *PAUSE)
             w.text(260, 706, "Play" if self.player.paused else "Pause", INK, 32, "middle")
         else:
             taskbar(w, "Stop" if busy else "Home", (("(A)", "play"), ("(B)", "stop" if busy else "back")))

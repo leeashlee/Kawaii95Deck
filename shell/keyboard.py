@@ -152,8 +152,8 @@ class Keyboard:
 
     def draw(self):
         w = self.window
-        w.fill(0, 0, 1024, 768, GROUND)
-        window(w, 24, 20, 970, 632, "Keyboard")
+        ground(w)
+        window(w, 24, 20, 970, 632, "keyboard")
         taskbar(w, "Back", (("(X)", "shift"), ("(Y)", "space"), ("(B)", "delete")))
         words = {"shift": ("shift", "Shift", "SHIFT")[self.shift], "signs": "abc" if self.signs else "#*[ ]",
                  "enter": self.enter, "back": "Back", "extra": self.extra}
@@ -161,23 +161,26 @@ class Keyboard:
             for k, (key, x, y, width, height) in enumerate(row):
                 on = (r, k) == (self.row, self.key)
                 lit = on or key == "shift" and self.shift
-                w.box(x, y, width, height, SEL if lit else LOW if len(key) > 1 else PAPER,
-                      RING if on else LINE, 4 if on else 3)
+                w.box(x, y, width, height, SEL if lit else WELL if len(key) > 1 else PAPER, LINE)
+                edges(w, x, y, width, height, *((LOW, HI) if lit else (HI, LOW)))
+                if on:
+                    ring(w, x, y, width, height)
                 if len(key) > 1:
                     w.text(x + width // 2, y + (height - 38) // 2, words.get(key, key),
                            GOLD if key == "shift" and self.shift else INK, 32, "middle")
                 else:
-                    w.text(x + width // 2, y + 18, key.upper() if self.shift else key, INK, 42, "middle")
+                    w.text(x + width // 2, y + 18, key.upper() if self.shift else key, INK, 42, "middle", mono=True)
         w.send()
 
 
 def field(w, x, y, width, height, text, at, size=40):
     """Text being typed, in a well, with the cursor. Shows the lines around the cursor."""
-    w.box(x, y, width, height, WELL, LINE)
+    well(w, x, y, width, height)
     step = w.text(0, -100, "0" * 20, INK, size, mono=True) / 20    # drawn out of sight, to measure
-    tall, across = size + 12, int((width - 48) / step)
+    tall, across = 54, int((width - 48) / step)
     line, column = divmod(at, across)
     first = max(0, line - (height - 32) // tall + 1)
     for i in range((height - 32) // tall):
         w.text(x + 24, y + 16 + i * tall, text[(first + i) * across:(first + i + 1) * across], INK, size, mono=True)
-    w.fill(x + 24 + round(column * step) - 2, y + 16 + (line - first) * tall, 4, size + 6, RING)
+    shown = text[line * across:(line + 1) * across]
+    w.fill(x + 22 + w.wide(shown[:column], size, shown), y + 16 + (line - first) * tall, 4, size + 6, RING)

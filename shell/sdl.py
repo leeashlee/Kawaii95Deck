@@ -5,7 +5,7 @@ On Wayland, SDL can only show such a picture through the graphics driver (Mesa),
 50 MB. So SDL makes the windows and reads the buttons, and Screen hands sway the picture in shared
 memory, as foot and other light programs do.
 """
-import ctypes as c, mmap, os
+import ctypes as c, functools, mmap, os
 
 S = c.CDLL("libSDL2-2.0.so.0")
 T = c.CDLL("libSDL2_ttf-2.0.so.0")
@@ -40,6 +40,7 @@ for lib, name, result, args in (
         (S, "SDL_RaiseWindow", None, [P]),
         (S, "SDL_SetWindowKeyboardGrab", None, [P, c.c_int]),
         (S, "SDL_FillRect", c.c_int, [Surf, c.POINTER(Rect), c.c_uint32]),
+        (S, "SDL_FillRects", c.c_int, [Surf, P, c.c_int, c.c_uint32]),
         (S, "SDL_MapRGB", c.c_uint32, [P] + [c.c_uint8] * 3),
         (S, "SDL_UpperBlit", c.c_int, [Surf, P, Surf, c.POINTER(Rect)]),
         (S, "SDL_FreeSurface", None, [Surf]),
@@ -48,6 +49,8 @@ for lib, name, result, args in (
         (S, "SDL_PushEvent", c.c_int, [P]),
         (T, "TTF_Init", c.c_int, []),
         (T, "TTF_OpenFont", P, [c.c_char_p, c.c_int]),
+        (T, "TTF_FontAscent", c.c_int, [P]),
+        (T, "TTF_GlyphIsProvided32", c.c_int, [P, c.c_uint32]),
         (T, "TTF_MeasureUTF8", c.c_int, [P, c.c_char_p, c.c_int, P, P]),
         (T, "TTF_RenderUTF8_Blended", Surf, [P, c.c_char_p, Color])):
     f = getattr(lib, name)
@@ -122,6 +125,12 @@ def screens():
     return found
 
 
+# The pixel fonts are drawn in multiples of 16, where they are sharp. What they lack (Hebrew, say)
+# is drawn in the plain ones, a little smaller, so it takes about the same room.
+FACES = {"text": "rgds/DotGothic16.ttf", "title": "rgds/PixelifySans-SemiBold.ttf", "number": "rgds/VT323.ttf",
+         "plain": "dejavu-sans-fonts/DejaVuSans.ttf", "mono": "dejavu-sans-mono-fonts/DejaVuSansMono.ttf"}
+
+
 COLORS = {}                                                    # the theme's: name -> "#rrggbb" (look.py)
 
 
@@ -130,8 +139,25 @@ def rgb(text):
     return tuple(int(text[i:i + 2], 16) for i in (1, 3, 5))
 
 
+@functools.lru_cache(4096)
+def rects(*places):
+    return (Rect * len(places))(*(Rect(*p) for p in places))
+
+
+@functools.lru_cache(None)
+def open_font(face, size):
+    font = T.TTF_OpenFont(("/usr/share/fonts/" + FACES[face]).encode(), size)
+    check(font, FACES[face])
+    return font
+
+
+@functools.lru_cache(8192)
+def has(face, letter):
+    return T.TTF_GlyphIsProvided32(open_font(face, 32), ord(letter))
+
+
 class Window:
-    fonts = {}
+    inks = {}
 
     def __init__(self, title, x, y):
         # full screen on the display at x, y. SDL counts a window in real pixels here, and has
@@ -158,40 +184,58 @@ class Window:
             c.addressof(c.c_char.from_buffer(self.memory)), self.w, self.h, 32, self.w * 4, 0x16161804)
         check(self.s, "picture")
 
+    def ink(self, color):
+        color = COLORS.get(color, color)
+        if color not in self.inks:
+            self.inks[color] = S.SDL_MapRGB(self.s.contents.format, *rgb(color))
+        return self.inks[color]
+
     def fill(self, x, y, w, h, color):
-        S.SDL_FillRect(self.s, c.byref(Rect(x, y, w, h)),
-                       S.SDL_MapRGB(self.s.contents.format, *rgb(color)))
+        S.SDL_FillRect(self.s, c.byref(Rect(x, y, w, h)), self.ink(color))
+
+    def fills(self, places, color):
+        """Many of the same colour at once. places: from rects()."""
+        S.SDL_FillRects(self.s, places, len(places), self.ink(color))
 
     def box(self, x, y, w, h, color, line, width=3):
         self.fill(x, y, w, h, line)
         self.fill(x + width, y + width, w - 2 * width, h - 2 * width, color)
 
-    def text(self, x, y, words, color, size=32, align="left", mono=False):
-        """Words with their line's top at y; x is the left, the middle or the right end."""
+    def text(self, x, y, words, color, size=32, align="left", mono=False, face=None):
+        """Words with their line's top at y; x is the left, the middle or the right end.
+        Returns how wide they are."""
         if not words:
             return 0
-        t = T.TTF_RenderUTF8_Blended(self.font(size, mono), words.encode(), Color(*rgb(color), 255))
+        font = self.pick(words, size, mono, face)
+        t = T.TTF_RenderUTF8_Blended(font, words.encode(), Color(*rgb(color), 255))
         check(t, "text")
         w = t.contents.w
         x -= {"left": 0, "middle": w // 2, "right": w}[align]
+        y += round(0.928 * size) - T.TTF_FontAscent(font)       # every font on the same line
         S.SDL_UpperBlit(t, None, self.s, c.byref(Rect(x, y, 0, 0)))
         S.SDL_FreeSurface(t)
         return w
 
-    def font(self, size, mono=False):
-        key = size, mono
-        if key not in self.fonts:
-            path = ("/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf" if mono else
-                    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf")
-            self.fonts[key] = T.TTF_OpenFont(path.encode(), size)
-            check(self.fonts[key], path)
-        return self.fonts[key]
+    def pick(self, words, size, mono=False, face=None):
+        """The font for these words: the first that has all of it, or else the most."""
+        face = face or ("title" if size >= 40 and not mono else "text")
+        size = 32 if size < 40 else 48 if size < 64 else size
+        words = {w for w in words if w.isprintable() and w != " "}
+        faces = dict.fromkeys((face, "text", *(("mono",) if mono else ()), "plain"))
+        best = min(faces, key=lambda f: sum(not has(f, w) for w in words))
+        return open_font(best, round(size * 0.82) if best in ("plain", "mono") else size)
 
-    def fits(self, words, size, width):
+    def fits(self, words, size, width, mono=False):
         """How many of these characters fit in width."""
         count = c.c_int()
-        T.TTF_MeasureUTF8(self.font(size), words.encode(), width, None, c.byref(count))
+        T.TTF_MeasureUTF8(self.pick(words, size, mono), words.encode(), width, None, c.byref(count))
         return count.value
+
+    def wide(self, words, size, whole, mono=True):
+        """How wide the words are, drawn as part of the whole line."""
+        width = c.c_int()
+        T.TTF_MeasureUTF8(self.pick(whole, size, mono), words.encode(), 1 << 20, c.byref(width), None)
+        return width.value
 
     def fit(self, words, size, width):
         """The words, cut to fit in width."""
