@@ -1,0 +1,15 @@
+[Unit]
+Description=RG DS+: lock Notes before sleep
+# Before sleep.target, so before systemd freezes the apps: a sleep hook would be too late, and
+# the open note would show for a moment on waking.
+DefaultDependencies=no
+Before=sleep.target
+
+[Service]
+Type=oneshot
+# The pause lets it draw the combo screen. "-": Notes usually isn't running.
+ExecStart=-/usr/bin/pkill --signal USR1 -x rgds-notes
+ExecStart=/usr/bin/sleep 0.4
+
+[Install]
+WantedBy=sleep.target

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Play a video link (YouTube, Invidious, a file or a Jellyfin stream URL) with mpv on the top
+# screen. mpv picks the format itself (see /etc/mpv/mpv.conf: H.264 at 720p at most).
+url=${1:-}
+if [ -z "$url" ]; then
+    printf "Link or file: "; read -r url
+fi
+[ -n "$url" ] || exit 0
+exec mpv "$url"

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Tailscale login
+Comment=Log in with a QR code
+Exec=rgds-tailscale-up
+Terminal=true

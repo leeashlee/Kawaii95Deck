@@ -1,0 +1,12 @@
+[Unit]
+Description=RG DS+: keep the speaker amps locked with a silent stream
+After=wireplumber.service
+Requires=pipewire.service
+
+[Service]
+ExecStart=/usr/local/bin/rgds-speakers-keepalive
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

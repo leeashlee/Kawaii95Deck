@@ -1,0 +1,12 @@
+[Unit]
+Description=RG DS+: sound to the headphones when they're plugged in
+After=wireplumber.service
+Requires=pipewire.service
+
+[Service]
+ExecStart=/usr/local/bin/rgds-audio-switch
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=RG DS+: gamepad buttons and stick as keyboard and mouse
+After=systemd-udev-settle.service
+[Service]
+ExecStart=/usr/local/bin/rgds-padmap
+Restart=on-failure
+RestartSec=2
+[Install]
+WantedBy=graphical.target

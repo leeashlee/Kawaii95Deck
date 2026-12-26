@@ -1,0 +1,14 @@
+[Unit]
+Description=RG DS+: mark this slot good once the session is up (nibos A/B)
+# A slot on trial (nibos-bootctl try B) falls back to the other slot after three failed
+# starts. Reaching the graphical session counts as a good start.
+After=greetd.service NetworkManager.service
+Requires=greetd.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 20
+ExecStart=/bin/sh -c 'if /usr/local/bin/nibos-bootctl unconfirmed; then /usr/local/bin/nibos-bootctl good; fi'
+
+[Install]
+WantedBy=graphical.target

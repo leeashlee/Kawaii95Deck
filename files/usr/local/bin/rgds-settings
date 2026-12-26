@@ -1,0 +1,339 @@
+#!/usr/bin/python3 -I
+"""RG DS+ settings, driven by the buttons: up/down pick, left/right change, A selects, B quits.
+
+A stop-gap in the terminal until the custom shell has its own settings screen. Everything it
+changes goes through the same places the rest of the system uses (wpctl, the backlight files,
+nmcli, tailscale, the battery's charge voltage), so nothing here keeps a copy of a setting.
+"""
+import curses, json, os, shutil, socket, subprocess, time
+
+BACKLIGHTS = {"top": "backlight1", "bottom": "backlight0"}   # board.conf: NIBOS_BACKLIGHTS
+MIN_PERCENT = 2                                              # board.conf: NIBOS_BACKLIGHT_MIN_PERCENT
+BATTERY = "/sys/class/power_supply/rk817-battery"
+PROTECT_UV = 4100000                                         # board.conf: NIBOS_BATTERY_PROTECT_UV
+STEP = 5
+
+
+def run(*cmd, timeout=5):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except Exception:
+        return ""
+
+
+def read(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+# --- Sound -----------------------------------------------------------------------------------
+
+def volume():
+    """(percent, muted), as the volume keys count it (rgds-volume has its own curve)."""
+    out = run("rgds-volume", "get").split()                     # "55" or "55 muted"
+    return (int(out[0]), "muted" in out) if out else (None, False)
+
+
+def set_volume(pct):
+    run("rgds-volume", "set", str(max(0, min(100, pct))))
+
+
+def sinks():
+    """[(id, description)] of the audio outputs, and the default's id."""
+    try:
+        objs = json.loads(run("pw-dump", timeout=5) or "[]")
+    except ValueError:
+        return [], None
+    found, default_name = [], None
+    for o in objs:
+        props = (o.get("info") or {}).get("props") or {}
+        if props.get("media.class") == "Audio/Sink":
+            found.append((o["id"], props.get("node.description", props.get("node.name", "?")),
+                          props.get("node.name")))
+        if o.get("type") == "PipeWire:Interface:Metadata":
+            for m in (o.get("metadata") or []):
+                if m.get("key") == "default.audio.sink":
+                    v = m.get("value")
+                    default_name = v.get("name") if isinstance(v, dict) else None
+    default = next((i for i, _, n in found if n == default_name), None)
+    return [(i, d) for i, d, _ in found], default
+
+
+# --- Screens ---------------------------------------------------------------------------------
+
+def brightness(screen):
+    d = f"/sys/class/backlight/{BACKLIGHTS[screen]}"
+    try:
+        return round(int(read(f"{d}/brightness")) * 100 / int(read(f"{d}/max_brightness")))
+    except ValueError:
+        return None
+
+
+def set_brightness(screen, pct):
+    d = f"/sys/class/backlight/{BACKLIGHTS[screen]}"
+    pct = max(MIN_PERCENT, min(100, pct))
+    level = max(1, int(read(f"{d}/max_brightness", "0")) * pct // 100)
+    try:
+        with open(f"{d}/brightness", "w") as f:
+            f.write(str(level))
+        return True
+    except OSError:
+        return False
+
+
+# --- Network ---------------------------------------------------------------------------------
+
+def wifi():
+    on = run("nmcli", "radio", "wifi") == "enabled"
+    conn = ""
+    for line in run("nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev").splitlines():
+        parts = line.split(":")
+        if len(parts) >= 4 and parts[1] == "wifi" and parts[2] == "connected":
+            conn = parts[3]
+    return on, conn
+
+
+def ip_address():
+    for line in run("ip", "-4", "-o", "addr", "show", "wlan0").splitlines():
+        return line.split()[3].split("/")[0]
+    return ""
+
+
+def tailscale():
+    """'off' (logged in, down), 'on', 'login' (needs a login), or '' if tailscaled isn't up."""
+    try:
+        st = json.loads(run("tailscale", "status", "--json", "--peers=false") or "{}")
+    except ValueError:
+        return ""
+    state = st.get("BackendState", "")
+    return {"Running": "on", "Stopped": "off", "NeedsLogin": "login",
+            "NoState": "login"}.get(state, state.lower())
+
+
+# --- Battery and system ----------------------------------------------------------------------
+
+def battery():
+    return read(f"{BATTERY}/capacity", "?"), read(f"{BATTERY}/status", "")
+
+
+def protect():
+    try:
+        return int(read(f"{BATTERY}/constant_charge_voltage")) < int(
+            read(f"{BATTERY}/constant_charge_voltage_max"))
+    except ValueError:
+        return None
+
+
+def set_protect(on):
+    uv = PROTECT_UV if on else int(read(f"{BATTERY}/constant_charge_voltage_max", "0"))
+    subprocess.run(["sudo", "-n", "tee", f"{BATTERY}/constant_charge_voltage"],
+                   input=str(uv), capture_output=True, text=True)
+
+
+def memory():
+    info = {}
+    for line in read("/proc/meminfo").splitlines():
+        k, _, v = line.partition(":")
+        info[k] = int(v.split()[0]) // 1024
+    return info.get("MemTotal", 0) - info.get("MemAvailable", 0), info.get("MemTotal", 0)
+
+
+def free(path):
+    try:
+        u = shutil.disk_usage(path)
+        return f"{u.free / 2**30:.1f} GB free of {u.total / 2**30:.0f} GB"
+    except OSError:
+        return "not mounted"
+
+
+# --- The screen ------------------------------------------------------------------------------
+
+class Row:
+    def __init__(self, label, value=lambda: "", left=None, right=None, press=None, confirm=None):
+        self.label, self.value = label, value
+        self.left, self.right, self.press, self.confirm = left, right, press, confirm
+
+    @property
+    def selectable(self):
+        return any((self.left, self.right, self.press))
+
+
+def outside(stdscr, *cmd):
+    """Run a program that needs the terminal (nmtui, the Tailscale login), then come back."""
+    curses.endwin()
+    subprocess.call(cmd)
+    stdscr.refresh()
+
+
+def build(stdscr):
+    def vol_text():
+        v, muted = volume()
+        return "?" if v is None else f"{bar(v)} {v}%" + (" (muted)" if muted else "")
+
+    def out_text():
+        s, d = sinks()
+        return next((desc for i, desc in s if i == d), "?")
+
+    def out_cycle(direction):
+        s, d = sinks()
+        if not s:
+            return
+        ids = [i for i, _ in s]
+        nxt = ids[(ids.index(d) + direction) % len(ids)] if d in ids else ids[0]
+        run("wpctl", "set-default", str(nxt))
+
+    def bright_row(screen):
+        return Row(f"{screen.capitalize()} screen",
+                   lambda: (lambda b: "?" if b is None else f"{bar(b)} {b}%")(brightness(screen)),
+                   left=lambda: set_brightness(screen, (brightness(screen) or 50) - STEP),
+                   right=lambda: set_brightness(screen, (brightness(screen) or 50) + STEP))
+
+    def wifi_text():
+        on, conn = wifi()
+        return ("On" + (f", {conn}" if conn else ", not connected")) if on else "Off"
+
+    def wifi_toggle():
+        run("nmcli", "radio", "wifi", "off" if wifi()[0] else "on")
+
+    def ts_text():
+        return {"on": "Connected", "off": "Off", "login": "Not logged in (A: log in)",
+                "": "Not running"}.get(tailscale(), tailscale())
+
+    def ts_press():
+        st = tailscale()
+        if st == "login":
+            outside(stdscr, "rgds-tailscale-up")
+        elif st == "on":
+            run("sudo", "-n", "tailscale", "down", timeout=15)
+        elif st == "off":
+            run("sudo", "-n", "tailscale", "up", "--ssh", "--netfilter-mode=off",
+                "--hostname=rgds", timeout=30)
+
+    def bat_text():
+        cap, st = battery()
+        return f"{cap}%" + (f", {st.lower()}" if st else "")
+
+    def prot_text():
+        p = protect()
+        return "?" if p is None else ("On (charges to about 80%)" if p else "Off (charges to 100%)")
+
+    def mem_text():
+        used, total = memory()
+        return f"{used} MB used of {total} MB"
+
+    def sleep_now():
+        # rgds-padmap does it, so the screens go dark at once, as with the power button.
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.sendto(b"sleep", "/run/rgds-padmap.sock")
+
+    def to_nibos():
+        run("sudo", "-n", "/usr/local/bin/nibos-bootctl", "try", "A")
+        run("sudo", "-n", "systemctl", "reboot")
+
+    return [
+        "Sound",
+        Row("Volume", vol_text, left=lambda: set_volume((volume()[0] or 0) - STEP),
+            right=lambda: set_volume((volume()[0] or 0) + STEP)),
+        Row("Output", out_text, left=lambda: out_cycle(-1), right=lambda: out_cycle(1),
+            press=lambda: out_cycle(1)),
+        "Screens",
+        bright_row("top"),
+        bright_row("bottom"),
+        "Network",
+        Row("Wi-Fi", wifi_text, left=wifi_toggle, right=wifi_toggle, press=wifi_toggle),
+        Row("Choose a network", lambda: "A: open", press=lambda: outside(stdscr, "nmtui-connect")),
+        Row("Tailscale", ts_text, press=ts_press),
+        Row("Address", lambda: ip_address() or "none"),
+        "Battery",
+        Row("Charge", bat_text),
+        Row("Battery protect", prot_text, left=lambda: set_protect(not protect()),
+            right=lambda: set_protect(not protect()), press=lambda: set_protect(not protect())),
+        "System",
+        Row("Memory", mem_text),
+        Row("Card (/data)", lambda: free("/data")),
+        Row("System (/)", lambda: free("/")),
+        Row("Sleep", lambda: "A: sleep now (the power button or lid does it too)",
+            press=sleep_now),
+        Row("Restart", lambda: "A twice", press=lambda: run("sudo", "-n", "systemctl", "reboot"),
+            confirm="restart"),
+        Row("Power off", lambda: "A twice", press=lambda: run("sudo", "-n", "systemctl", "poweroff"),
+            confirm="power off"),
+        Row("Switch to nibOS", lambda: "A twice", press=to_nibos, confirm="restart into nibOS"),
+    ]
+
+
+def bar(pct, width=12):
+    filled = round(max(0, min(100, pct)) * width / 100)
+    return "[" + "#" * filled + "-" * (width - filled) + "]"
+
+
+def main(stdscr):
+    curses.curs_set(0)
+    curses.use_default_colors()
+    # foot's palette is Rosé Pine: magenta is iris, cyan rose, black overlay, yellow gold.
+    curses.init_pair(1, curses.COLOR_MAGENTA, -1)              # headings: iris
+    curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_CYAN) # selected row: overlay on rose
+    curses.init_pair(3, curses.COLOR_YELLOW, -1)               # confirm prompt: gold
+    stdscr.timeout(1500)                                       # refresh the values while idle
+    rows = build(stdscr)
+    picks = [i for i, r in enumerate(rows) if isinstance(r, Row) and r.selectable]
+    sel, armed, message = 0, None, ""
+    while True:
+        stdscr.erase()
+        h, w = stdscr.getmaxyx()
+        stdscr.addnstr(0, 1, "Settings", w - 2, curses.A_BOLD)
+        stdscr.addnstr(0, max(10, w - 44), "D-pad: move/change  A: select  B: back", w - 2,
+                       curses.A_DIM)
+        # Scroll so the selected row stays on screen.
+        top = max(0, picks[sel] - (h - 4))
+        y = 2
+        for i, r in enumerate(rows[top:], start=top):
+            if y >= h - 1:
+                break
+            if isinstance(r, str):
+                stdscr.addnstr(y, 1, r.upper(), w - 2, curses.color_pair(1) | curses.A_BOLD)
+            else:
+                try:
+                    val = r.value()
+                except Exception as err:
+                    val = f"error: {err}"
+                line = f"  {r.label:<20} {val}"
+                attr = curses.color_pair(2) if i == picks[sel] else curses.A_NORMAL
+                stdscr.addnstr(y, 0, line.ljust(w - 1), w - 1, attr)
+            y += 1
+        if message:
+            stdscr.addnstr(h - 1, 1, message, w - 2, curses.color_pair(3) | curses.A_BOLD)
+        stdscr.refresh()
+
+        key = stdscr.getch()
+        row = rows[picks[sel]]
+        if key != -1 and key not in (10, 13, curses.KEY_ENTER):
+            armed, message = None, ""
+        if key in (27, ord("q")):                               # B (Esc)
+            return
+        elif key == curses.KEY_UP:
+            sel = (sel - 1) % len(picks)
+        elif key in (curses.KEY_DOWN, 9):                       # down, or R1 (Tab)
+            sel = (sel + 1) % len(picks)
+        elif key == curses.KEY_BTAB:                            # L1 (Shift+Tab)
+            sel = (sel - 1) % len(picks)
+        elif key == curses.KEY_LEFT and row.left:
+            row.left()
+        elif key == curses.KEY_RIGHT and row.right:
+            row.right()
+        elif key in (10, 13, curses.KEY_ENTER, ord(" ")) and row.press:
+            if row.confirm and armed != picks[sel]:
+                armed, message = picks[sel], f"Press A again to {row.confirm}. Any other button cancels."
+            else:
+                armed, message = None, ""
+                row.press()
+        elif key == -1 and armed is not None and not message:
+            armed = None
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("ESCDELAY", "25")                    # B (Esc) acts at once
+    curses.wrapper(main)

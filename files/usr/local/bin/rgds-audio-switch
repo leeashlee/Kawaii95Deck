@@ -1,0 +1,92 @@
+#!/usr/bin/python3 -I
+"""Sound to the headphones while they're plugged in, to the speakers otherwise.
+
+The two are separate sound cards, and PipeWire only follows a socket within one card. The
+headphone card (rk817) also has two profiles: "Headphones", for the socket, and "Speaker", an
+output this device doesn't wire up. So on plugging in, the card is put on its Headphones profile
+and that output made the default; on unplugging, the speakers are. It acts only when the socket
+changes (and once at the start), so an output picked in Settings stays until then.
+
+Headphones start at 20% at most, however loud they were left: that output begins at full volume.
+"""
+import fcntl, json, select, subprocess, time
+import evdev
+
+JACK = "rk817_ext Headphones"                       # board.conf: NIBOS_JACK_DEVICE
+CARD = "alsa_card.platform-sound"
+HEADPHONES = "alsa_output.platform-sound.HiFi__Headphones"
+SPEAKERS = "alsa_output.platform-sound-speakers."   # board.conf: NIBOS_SPEAKERS_SINK
+SW_HEADPHONE_INSERT = 2
+LOUDEST_START = 0.45                                # PipeWire's volume for 20% (see rgds-volume)
+EVIOCGSW = 0x8001451B                               # read the switches' state, one byte
+
+
+def objects():
+    try:
+        out = subprocess.run(["pw-dump"], capture_output=True, timeout=10).stdout
+        return [(o["id"], o.get("info") or {}) for o in json.loads(out or b"[]")]
+    except (subprocess.TimeoutExpired, ValueError):
+        return []
+
+
+def cap_volume(sink):
+    out = subprocess.run(["wpctl", "get-volume", sink], capture_output=True, text=True).stdout
+    try:
+        loud = float(out.split()[1]) > LOUDEST_START      # "Volume: 0.40"
+    except (IndexError, ValueError):
+        loud = True
+    if loud:
+        subprocess.run(["wpctl", "set-volume", sink, str(LOUDEST_START)])
+
+
+def route(plugged):
+    """Make the right output the default. Up to 30 s: PipeWire may still be starting."""
+    want = HEADPHONES if plugged else SPEAKERS
+    for _ in range(60):
+        found = objects()
+        for i, info in found:
+            name = (info.get("props") or {}).get("node.name", "")
+            if name.startswith(want):
+                if plugged:
+                    cap_volume(str(i))
+                if subprocess.run(["wpctl", "set-default", str(i)]).returncode == 0:
+                    print("sound to", name, flush=True)
+                    return
+        for i, info in found:
+            if plugged and (info.get("props") or {}).get("device.name") == CARD:
+                for p in (info.get("params") or {}).get("EnumProfile", []):
+                    if "Headphones" in p.get("name", ""):
+                        subprocess.run(["wpctl", "set-profile", str(i), str(p["index"])])
+        time.sleep(0.5)
+        if inserted() != plugged:
+            return                                  # changed again meanwhile: the loop sees it
+    print("no output found for", want, flush=True)
+
+
+def find():
+    while True:
+        for path in evdev.list_devices():
+            d = evdev.InputDevice(path)
+            if d.name == JACK:
+                return d
+        time.sleep(2)
+
+
+def inserted():
+    state = fcntl.ioctl(jack.fd, EVIOCGSW, b"\0")
+    return bool(state[0] >> SW_HEADPHONE_INSERT & 1)
+
+
+jack = find()
+last = None
+while True:
+    now = inserted()
+    if now != last:
+        last = now
+        route(now)
+        continue
+    # The timeout catches a change made while asleep, which may come without an event.
+    if select.select([jack], [], [], 5)[0]:
+        for _ in jack.read():
+            pass
+        time.sleep(0.2)                             # a plug going in bounces

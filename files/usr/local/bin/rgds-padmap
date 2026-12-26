@@ -1,0 +1,185 @@
+#!/usr/bin/python3 -I
+"""RG DS+ gamepad -> keyboard and mouse, so the buttons can drive sway and its apps.
+
+Reads the gamepad (gpio-keys-control) and the stick (adc-joystick) without grabbing them,
+so games still see the real gamepad. libinput ignores joysticks, so there's no double input.
+Edit MAP below to change the layout; then: sudo systemctl restart rgds-padmap
+"""
+import os, select, socket, subprocess, time
+import evdev
+from evdev import ecodes as e, UInput
+
+K = e
+MAP = {                                   # gamepad button -> list of keys pressed together
+    e.BTN_DPAD_UP:    [K.KEY_UP],
+    e.BTN_DPAD_DOWN:  [K.KEY_DOWN],
+    e.BTN_DPAD_LEFT:  [K.KEY_LEFT],
+    e.BTN_DPAD_RIGHT: [K.KEY_RIGHT],
+    e.BTN_EAST:       [K.KEY_ENTER],      # A (right face button): Enter, or left click (see SMART_A)
+    e.BTN_SOUTH:      [K.KEY_ESC],        # B (bottom): tap Esc; hold: close the app (see HOLD_B)
+    e.BTN_NORTH:      [K.KEY_SPACE],      # X (top): toggle
+    e.BTN_WEST:       [K.KEY_LEFTMETA, K.KEY_SPACE],  # Y (left): Super+Space, the app menu
+    e.BTN_TL:         [K.KEY_LEFTSHIFT, K.KEY_TAB],  # L1: previous field
+    e.BTN_TR:         [K.KEY_TAB],                   # R1: next field
+    e.BTN_TL2:        [K.KEY_LEFTMETA, K.KEY_LEFTSHIFT, K.KEY_UP],    # L2: move app to top screen
+    e.BTN_TR2:        [K.KEY_LEFTMETA, K.KEY_LEFTSHIFT, K.KEY_DOWN],  # R2: move app to bottom screen
+    e.BTN_THUMBL:     [K.BTN_RIGHT],      # stick press: right click
+    # Select is not in MAP: it shows or hides the on-screen keyboard (see toggle_osk)
+    e.BTN_START:      [K.KEY_LEFTMETA, K.KEY_F11],  # Start: toggle fullscreen
+    e.KEY_HOME:       [K.KEY_LEFTMETA, K.KEY_SPACE],  # Home: the app menu
+}
+CENTER, DEAD, SPEED = 519, 60, 14         # stick: ADC centre, dead zone, max pixels per tick
+REPEAT_DELAY, REPEAT_RATE = 0.40, 0.06    # D-pad auto-repeat (seconds)
+SMART_A = 2.0                             # A clicks if the stick moved the pointer in the last N seconds
+HOLD_B = 0.7                              # B held this long closes the app (Super+Q) instead of Esc
+CLOSE = [K.KEY_LEFTMETA, K.KEY_Q]
+HOLD_POWER = 2.0                          # the power button: a tap sleeps, held this long powers off
+WAKE_HOLDOFF = 3.0                        # power presses this soon after waking only woke the device
+REPEATS = {e.BTN_DPAD_UP, e.BTN_DPAD_DOWN, e.BTN_DPAD_LEFT, e.BTN_DPAD_RIGHT}
+
+def find(name):
+    while True:
+        for p in evdev.list_devices():
+            d = evdev.InputDevice(p)
+            if d.name == name:
+                return d
+        time.sleep(1)
+
+pad, stick = find("gpio-keys-control"), find("adc-joystick")
+power = find("rk805 pwrkey")              # logind ignores it (logind.conf.d/50-rgds.conf)
+
+# Requests from the session (the app grid): "pointer-top" / "pointer-bottom" move the
+# pointer to that screen, so the next window phoc maps opens there.
+SOCK = "/run/rgds-padmap.sock"
+try:
+    os.unlink(SOCK)
+except FileNotFoundError:
+    pass
+ctl = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+ctl.bind(SOCK)
+os.chmod(SOCK, 0o666)
+out = {k for ks in MAP.values() for k in ks} | set(CLOSE)
+ui = UInput({e.EV_KEY: sorted(out | {K.BTN_LEFT, K.BTN_RIGHT, K.KEY_ENTER}),
+             e.EV_REL: [e.REL_X, e.REL_Y]}, name="rgds-padmap")
+pos = {e.ABS_X: CENTER, e.ABS_Y: CENTER}
+held = {}                                 # button -> next repeat time
+last_move = 0.0                           # when the stick last moved the pointer
+a_keys = MAP[e.BTN_EAST]                  # what the current A press sent, so release matches
+b_down = None                             # when B went down, while it's held and not yet acted on
+power_down = None                         # the same for the power button
+woke = -WAKE_HOLDOFF                      # when the device last woke
+
+def send(keys, value):
+    for k in (keys if value else reversed(keys)):
+        ui.write(e.EV_KEY, k, value)
+    ui.syn()
+
+def toggle_osk():
+    """Select button: show or hide wvkbd (started hidden by the sway config). SIGRTMIN toggles it."""
+    try:
+        subprocess.Popen(["pkill", "--signal", "RTMIN", "-x", "wvkbd-mobintl"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as err:
+        print("osk toggle failed:", err, flush=True)
+
+def asleep():
+    """Seconds spent asleep since boot: CLOCK_BOOTTIME counts them, CLOCK_MONOTONIC doesn't."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+def screens(on):
+    """Both backlights on (0) or off (4), without touching the brightness."""
+    for d in ("backlight0", "backlight1"):
+        try:
+            with open(f"/sys/class/backlight/{d}/bl_power", "w") as f:
+                f.write("0" if on else "4")
+        except OSError as err:
+            print("backlight:", err, flush=True)
+
+def systemctl(verb):
+    """Suspend or power off. The screens go dark at once: Wi-Fi takes about 2 s to let go."""
+    global dark
+    print("asked for:", verb, flush=True)
+    screens(False)
+    dark = time.monotonic()
+    subprocess.Popen(["systemctl", "--no-block", verb])
+
+slept = asleep()
+dark = None                               # when systemctl() turned the screens off
+DARK_MAX = 10.0                           # still awake this long after that: it failed, light them
+screens(True)
+
+def axis(v):
+    d = v - CENTER
+    if abs(d) < DEAD:
+        return 0
+    s = (abs(d) - DEAD) / (504 - DEAD)
+    return int((1 if d > 0 else -1) * max(1, SPEED * min(1.0, s) ** 2))
+
+while True:
+    r, _, _ = select.select([pad, stick, power, ctl], [], [], 0.016)
+    if asleep() - slept > 0.5:            # just woke: any button held before sleep is forgotten
+        slept, woke = asleep(), time.monotonic()
+        b_down = power_down = None
+        held.clear()
+        screens(True)
+        dark = None
+    if dark is not None and time.monotonic() - dark > DARK_MAX:
+        screens(True)
+        dark = None
+    if power in r:
+        for ev in power.read():
+            if ev.type == e.EV_KEY and ev.code == e.KEY_POWER:
+                if ev.value == 1:
+                    if time.monotonic() - woke > WAKE_HOLDOFF:
+                        power_down = time.monotonic()
+                elif ev.value == 0 and power_down is not None:
+                    power_down = None
+                    if dark is None:
+                        systemctl("suspend")
+        r = [d for d in r if d is not power]
+    if ctl in r:
+        cmd = ctl.recv(64).decode(errors="ignore").strip()
+        if cmd in ("pointer-top", "pointer-bottom"):
+            ui.write(e.EV_REL, e.REL_Y, -4000 if cmd == "pointer-top" else 4000)
+            ui.syn()
+        elif cmd == "sleep" and dark is None:             # Settings, Sleep
+            systemctl("suspend")
+        r = [d for d in r if d is not ctl]
+    for dev in r:
+        for ev in dev.read():
+            if ev.type == e.EV_ABS and ev.code in pos:
+                pos[ev.code] = ev.value
+            elif ev.type == e.EV_KEY and ev.code == e.BTN_EAST and ev.value in (0, 1):
+                if ev.value:
+                    recent = time.monotonic() - last_move < SMART_A
+                    a_keys = [K.BTN_LEFT] if recent else MAP[e.BTN_EAST]
+                send(a_keys, ev.value)
+            elif ev.type == e.EV_KEY and ev.code == e.BTN_SOUTH and ev.value in (0, 1):
+                # B acts on release (a tap: Esc) or once held for HOLD_B (close), never both.
+                if ev.value:
+                    b_down = time.monotonic()
+                elif b_down is not None:
+                    b_down = None
+                    send(MAP[e.BTN_SOUTH], 1); send(MAP[e.BTN_SOUTH], 0)
+            elif ev.type == e.EV_KEY and ev.code == e.BTN_SELECT and ev.value == 1:
+                toggle_osk()
+            elif ev.type == e.EV_KEY and ev.code in MAP and ev.value in (0, 1):
+                send(MAP[ev.code], ev.value)
+                if ev.code in REPEATS:
+                    if ev.value: held[ev.code] = time.monotonic() + REPEAT_DELAY
+                    else: held.pop(ev.code, None)
+    now = time.monotonic()
+    if b_down is not None and now - b_down >= HOLD_B:
+        b_down = None
+        send(CLOSE, 1); send(CLOSE, 0)
+    if power_down is not None and now - power_down >= HOLD_POWER:
+        power_down = None
+        systemctl("poweroff")
+    for code, t in list(held.items()):
+        if now >= t:
+            ui.write(e.EV_KEY, MAP[code][0], 2); ui.syn()
+            held[code] = now + REPEAT_RATE
+    dx, dy = axis(pos[e.ABS_X]), axis(pos[e.ABS_Y])
+    if dx or dy:
+        last_move = now
+        ui.write(e.EV_REL, e.REL_X, dx); ui.write(e.EV_REL, e.REL_Y, dy); ui.syn()

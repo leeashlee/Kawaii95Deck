@@ -1,0 +1,75 @@
+# The cyberdeck root's packages, installed with no weak dependencies. One per line; # comments.
+# The base: systemd, networking, SSH, the button mapper.
+systemd
+systemd-udev
+systemd-pam
+systemd-resolved
+fedora-release
+dnf5
+sudo
+passwd
+shadow-utils
+util-linux
+procps-ng
+iproute
+iputils
+iw
+less
+vim-minimal
+kmod
+e2fsprogs
+glibc-langpack-en
+tzdata
+hostname
+NetworkManager
+NetworkManager-wifi
+NetworkManager-tui
+wpa_supplicant
+wireless-regdb
+openssh-server
+openssh-clients
+zram-generator-defaults
+python3-evdev
+
+# The graphical session: sway, a terminal, a menu, fonts, Panfrost.
+greetd
+sway
+swaybg
+foot
+fuzzel
+dejavu-sans-mono-fonts
+dejavu-sans-fonts
+mesa-dri-drivers
+mesa-libEGL
+mesa-libgbm
+brightnessctl
+wob
+# For wvkbd (the on-screen keyboard, built from source by build-rootfs.sh).
+cairo
+pango
+libxkbcommon
+libwayland-client
+
+# Sound.
+pipewire
+wireplumber
+pipewire-alsa
+pipewire-pulseaudio
+pipewire-utils
+alsa-ucm
+
+# The server, over Tailscale.
+tailscale
+mosh
+tmux
+
+# Video. ffmpeg-libs (RPM Fusion) replaces Fedora's codec-stripped libraries afterwards.
+mpv
+yt-dlp
+# The ffmpeg command: yt-dlp needs it to download (merge video and audio, cut clips).
+ffmpeg
+
+# Notes and the light web.
+age
+micro
+dillo

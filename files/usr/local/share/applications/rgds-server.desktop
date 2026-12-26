@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Server
+Comment=tmux on the server, over Tailscale
+Exec=rgds-server
+Terminal=true

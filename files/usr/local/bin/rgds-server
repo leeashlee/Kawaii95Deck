@@ -1,0 +1,22 @@
+#!/bin/sh
+# The Server tile: into the server's tmux session, over Tailscale, with mosh (falls back to ssh).
+# The server's Tailscale name (MagicDNS) goes in ~/.config/rgds/server, e.g. "myserver" or
+# "ashlee@myserver". First time: run this and type it in.
+conf="$HOME/.config/rgds/server"
+host=${1:-$(cat "$conf" 2>/dev/null)}
+if [ -z "$host" ]; then
+    printf "Server's Tailscale name (e.g. myserver or user@myserver): "
+    read -r host
+    [ -n "$host" ] || exit 1
+    mkdir -p "$(dirname "$conf")" && echo "$host" > "$conf"
+fi
+if ! tailscale status >/dev/null 2>&1; then
+    echo "Tailscale isn't up. Run the Tailscale login tile first (rgds-tailscale-up)."
+    read -r _
+    exit 1
+fi
+if command -v mosh >/dev/null && mosh "$host" -- tmux new -A -s main; then
+    exit 0
+fi
+echo "mosh didn't connect (is mosh-server on the server?). Trying ssh..."
+exec ssh -t "$host" tmux new -A -s main

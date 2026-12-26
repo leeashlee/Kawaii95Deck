@@ -1,0 +1,15 @@
+#!/bin/sh
+# swaybar's status line: Tailscale, Wi-Fi, battery and the time, every 10 s.
+# Kept to plain shell and sysfs reads so it costs nothing.
+bat=/sys/class/power_supply/rk817-battery
+while :; do
+    ts=$(tailscale status --peers=false --json 2>/dev/null | sed -n 's/.*"BackendState": *"\([^"]*\)".*/\1/p' | head -1)
+    case "$ts" in Running) ts="ts:on" ;; "") ts="ts:-" ;; *) ts="ts:off" ;; esac
+    wifi=$(nmcli -t -f ACTIVE,SSID dev wifi 2>/dev/null | sed -n 's/^yes://p' | head -1)
+    [ -n "$wifi" ] || wifi="no wifi"
+    cap=$(cat "$bat/capacity" 2>/dev/null || echo "?")
+    st=$(cat "$bat/status" 2>/dev/null)
+    [ "$st" = Charging ] && cap="$cap%+" || cap="$cap%"
+    printf '%s  %s  %s  %s \n' "$ts" "$wifi" "$cap" "$(date +%H:%M)"
+    sleep 10
+done

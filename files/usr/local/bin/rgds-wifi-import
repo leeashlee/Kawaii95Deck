@@ -1,0 +1,127 @@
+#!/usr/bin/python3 -I
+"""Give NetworkManager the Wi-Fi networks the card already knows, at every boot.
+
+Two sources, so a freshly flashed root is online at once:
+
+1. The networks nibOS has saved (iwd's files in iwd/ on the nibos-state partition, read-only).
+   Each one is added unless NetworkManager already has a connection for that SSID, so a network
+   changed or forgotten here stays as it is here. The passwords stay on the card: none is ever
+   in the image.
+2. fedora-wifi.txt on the NIBOS partition (two lines: ssid=Network name, password=the password),
+   which is then deleted. It replaces an existing connection for that SSID.
+"""
+import configparser, glob, os, subprocess, sys, uuid
+
+CONNS = "/etc/NetworkManager/system-connections"
+STATE = ("/dev/disk/by-partlabel/nibos-state", "ext4", "/run/rgds-state")
+NIBOS = ("LABEL=NIBOS", "vfat", "/run/rgds-nibos")
+
+
+def log(msg):
+    print(f"rgds-wifi-import: {msg}", flush=True)
+
+
+def mount(dev, fstype, where, ro):
+    os.makedirs(where, exist_ok=True)
+    opts = ["-o", "ro"] if ro else []
+    return subprocess.run(["mount", "-t", fstype, *opts, dev, where],
+                          stderr=subprocess.DEVNULL).returncode == 0
+
+
+def known_ssids():
+    """SSIDs NetworkManager has a connection for, and the file of each."""
+    found = {}
+    for path in glob.glob(f"{CONNS}/*.nmconnection"):
+        c = configparser.ConfigParser(interpolation=None)
+        try:
+            c.read(path)
+        except configparser.Error:
+            continue
+        ssid = c.get("wifi", "ssid", fallback=None)
+        if ssid:
+            found[ssid] = path
+    return found
+
+
+def write(ssid, psk, name):
+    """A NetworkManager connection: WPA-PSK if psk, else open."""
+    path = f"{CONNS}/{name}.nmconnection"
+    lines = ["[connection]", f"id={ssid}", f"uuid={uuid.uuid4()}", "type=wifi",
+             "autoconnect=true", "", "[wifi]", "mode=infrastructure", f"ssid={ssid}", ""]
+    if psk:
+        lines += ["[wifi-security]", "key-mgmt=wpa-psk", f"psk={psk}", ""]
+    lines += ["[ipv4]", "method=auto", "", "[ipv6]", "method=auto", ""]
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("\n".join(lines))
+    return path
+
+
+def iwd_ssid(filename):
+    """iwd names a file by its SSID, or by '=' and the SSID in hex when it has odd characters."""
+    stem = os.path.splitext(filename)[0]
+    if stem.startswith("="):
+        return bytes.fromhex(stem[1:]).decode("utf-8", "replace")
+    return stem
+
+
+def from_nibos_state():
+    dev, fstype, where = STATE
+    if not os.path.exists(dev) or not mount(dev, fstype, where, ro=True):
+        return
+    try:
+        have = known_ssids()
+        for path in sorted(glob.glob(f"{where}/iwd/*.psk") + glob.glob(f"{where}/iwd/*.open")):
+            ssid = iwd_ssid(os.path.basename(path))
+            if ssid in have:
+                continue
+            psk = None
+            if path.endswith(".psk"):
+                c = configparser.ConfigParser(interpolation=None)
+                c.optionxform = str
+                c.read(path)
+                # The passphrase if iwd kept it, else the 64-hex key it derived (NM takes both).
+                psk = (c.get("Security", "Passphrase", fallback="")
+                       or c.get("Security", "PreSharedKey", fallback=""))
+                if not psk:
+                    continue
+            safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in ssid)
+            write(ssid, psk, f"nibos-{safe}")
+            log(f"added '{ssid}' from nibOS's saved networks")
+    finally:
+        subprocess.run(["umount", where])
+
+
+def from_fedora_wifi_txt():
+    dev, fstype, where = NIBOS
+    if not mount(dev, fstype, where, ro=False):
+        return
+    try:
+        f = f"{where}/fedora-wifi.txt"
+        if not os.path.isfile(f):
+            return
+        vals = {}
+        with open(f, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                k, _, v = line.rstrip("\r\n").partition("=")
+                vals.setdefault(k.strip(), v)
+        ssid = vals.get("ssid", "")
+        if ssid:
+            old = known_ssids().get(ssid)
+            if old:
+                os.remove(old)
+            write(ssid, vals.get("password", ""), "wifi")
+            log(f"imported '{ssid}' from fedora-wifi.txt")
+        os.remove(f)
+    finally:
+        subprocess.run(["umount", where])
+
+
+if __name__ == "__main__":
+    os.makedirs(CONNS, exist_ok=True)
+    for step in (from_nibos_state, from_fedora_wifi_txt):
+        try:
+            step()
+        except Exception as err:  # one source failing must not stop the other, or the boot
+            log(f"{step.__name__}: {err}")
+    sys.exit(0)

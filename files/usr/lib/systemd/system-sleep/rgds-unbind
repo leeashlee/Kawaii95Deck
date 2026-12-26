@@ -1,0 +1,27 @@
+#!/bin/sh
+# RG DS+: the USB host controller hangs the kernel when it is suspended, even with nothing
+# plugged in, so it is unbound from its drivers before sleep and bound again after waking.
+# The same fix as nibOS's system-sleep/nibos-unbind; the devices are NIBOS_SLEEP_UNBIND in
+# /usr/lib/nibos/board.conf ("driver/device" each). Plugged-in devices come back by themselves.
+#
+# systemd-sleep calls it with $1 = pre|post. Always exits 0: a failing hook must not stop the
+# device from sleeping or waking.
+NIBOS_SLEEP_UNBIND=
+. /usr/lib/nibos/board.conf 2>/dev/null
+
+drivers=/sys/bus/platform/drivers
+case "$1" in
+pre)
+    for d in $NIBOS_SLEEP_UNBIND; do
+        [ -e "$drivers/$d" ] && echo "${d#*/}" > "$drivers/${d%/*}/unbind"
+    done
+    ;;
+post)
+    reversed=
+    for d in $NIBOS_SLEEP_UNBIND; do reversed="$d $reversed"; done
+    for d in $reversed; do
+        [ -e "$drivers/$d" ] || echo "${d#*/}" > "$drivers/${d%/*}/bind"
+    done
+    ;;
+esac
+exit 0

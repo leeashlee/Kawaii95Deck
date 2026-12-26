@@ -1,0 +1,11 @@
+[Unit]
+Description=Import a Wi-Fi network from the card's NIBOS partition
+Before=NetworkManager.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rgds-wifi-import
+
+[Install]
+WantedBy=multi-user.target

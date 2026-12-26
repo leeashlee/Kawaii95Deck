@@ -1,0 +1,19 @@
+#!/bin/sh
+# Play silence to the speakers for as long as PipeWire runs (as nibOS's nibos-audio does).
+# The AW88166 amps take a few hundred ms to lock to the I2S clock each time a stream starts,
+# which cuts off the start of every sound; a stream that never stops keeps them locked.
+while :; do
+    sink=$(pw-dump 2>/dev/null | python3 -I -c '
+import json, sys
+for o in json.load(sys.stdin):
+    n = (o.get("info") or {}).get("props", {}).get("node.name", "")
+    if n.startswith("alsa_output.platform-sound-speakers"):
+        print(n); break')
+    if [ -n "$sink" ]; then
+        pw-cat --playback --raw --format=s16 --rate=48000 --channels=2 --target="$sink" \
+            --volume=0 --media-category=Playback \
+            --properties='{ media.name = "Keep speakers awake" node.name = "rgds-speakers-keepalive" }' \
+            - < /dev/zero
+    fi
+    sleep 2
+done

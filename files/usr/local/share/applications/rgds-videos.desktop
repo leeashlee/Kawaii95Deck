@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Videos
+Comment=Search YouTube by name, open a link or play a downloaded video
+Exec=rgds-videos
+Terminal=true

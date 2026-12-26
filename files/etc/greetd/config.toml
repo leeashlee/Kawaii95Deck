@@ -1,0 +1,12 @@
+# RG DS+ cyberdeck: log ashlee straight into sway at boot. If sway exits, agreety (a text login)
+# takes over on tty1, so the device is never left without a way in.
+[terminal]
+vt = 1
+
+[initial_session]
+command = "/usr/local/bin/rgds-session"
+user = "ashlee"
+
+[default_session]
+command = "agreety --cmd /usr/local/bin/rgds-session"
+user = "greetd"

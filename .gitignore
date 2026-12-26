@@ -1,0 +1,24 @@
+# Python and macOS leftovers
+__pycache__/
+*.pyc
+.DS_Store
+
+# Built images: large, and private (they contain the amp maker's tuning)
+*.zst
+*.img
+*.ext4
+/images/
+
+# The amp maker's tuning can't be shared
+aw88166*.bin
+
+# Icon art: personal use only, or not shareable as loose files
+/art/
+/shell/art/
+/shell/icons/
+
+# Secrets
+*.nmconnection
+*.psk
+*.age
+fedora-wifi.txt

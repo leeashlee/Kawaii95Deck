@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Wi-Fi
+Comment=Pick a network
+Exec=nmtui-connect
+Terminal=true

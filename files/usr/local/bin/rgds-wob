@@ -1,0 +1,5 @@
+#!/bin/sh
+# The volume bar: wob reads levels written to $XDG_RUNTIME_DIR/wob.sock (rgds-volume writes them).
+fifo="$XDG_RUNTIME_DIR/wob.sock"
+rm -f "$fifo" && mkfifo "$fifo"
+exec sh -c "tail -f '$fifo' | wob -c /etc/rgds/wob.ini"

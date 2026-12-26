@@ -1,0 +1,3 @@
+# RG DS+: the only touchscreen (Goodix, on i2c5) sits on the bottom panel, DSI-1.
+# phoc reads WL_OUTPUT to map a touchscreen to its screen.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Goodix Capacitive TouchScreen", ENV{WL_OUTPUT}="DSI-1"

@@ -1,0 +1,44 @@
+#!/bin/sh
+# Volume: up | down | mute (the volume keys, with the bar), get ("55" or "55 muted"), set N.
+#
+# The percent shown isn't PipeWire's. PipeWire's own curve is steep (50% is 18 dB below full), too
+# quiet for these small speakers over most of the range, so here 50% is 9 dB below full, and 100%
+# is the same: PipeWire's volume is the square root of ours. Steps are multiples of 5%.
+step=5
+sink=@DEFAULT_AUDIO_SINK@
+
+sqrt() {   # the whole-number square root (no awk or bc on the device)
+    n=$1; [ "$n" -gt 0 ] || { echo 0; return; }
+    x=$n; y=$(( (x + 1) / 2 ))
+    while [ "$y" -lt "$x" ]; do x=$y; y=$(( (x + n / x) / 2 )); done
+    echo "$x"
+}
+get() {    # sets pct and muted
+    cur=$(wpctl get-volume $sink 2>/dev/null)                    # "Volume: 0.40" or "... [MUTED]"
+    muted=; case "$cur" in *MUTED*) muted=1 ;; esac
+    v=${cur#Volume: }; v=${v%% *}
+    i=${v%.*}; f=$(printf '%s00' "${v#*.}" | cut -c1-2)          # "0", "40"
+    p=$(( ${i:-0} * 100 + 1$f - 100 ))
+    pct=$(( (p * p + 50) / 100 ))
+    # wpctl rounds to two places, so a step can read back 1% off: take it as the step.
+    near=$(( (pct + step / 2) / step * step )); d=$(( pct - near ))
+    [ "$d" -ge -1 ] && [ "$d" -le 1 ] && pct=$near
+}
+set_to() {
+    pct=$1; [ "$pct" -gt 100 ] && pct=100; [ "$pct" -lt 0 ] && pct=0
+    r=$(sqrt $(( pct * 10000 )))                                 # 0-1000
+    wpctl set-volume $sink "$(( r / 1000 )).$(printf '%03d' $(( r % 1000 )))"
+}
+
+get
+case "$1" in
+    get)  echo "$pct${muted:+ muted}"; exit 0 ;;
+    set)  wpctl set-mute $sink 0; set_to "$2"; exit 0 ;;
+    up)   wpctl set-mute $sink 0; muted=; set_to $(( (pct / step + 1) * step )) ;;
+    down) set_to $(( (pct + step - 1) / step * step - step )) ;;
+    mute) wpctl set-mute $sink toggle; [ -n "$muted" ] && muted= || muted=1 ;;
+    *)    echo "rgds-volume up|down|mute|get|set N" >&2; exit 2 ;;
+esac
+fifo="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/wob.sock"
+[ -p "$fifo" ] && echo "$pct${muted:+ muted}" > "$fifo"
+exit 0
