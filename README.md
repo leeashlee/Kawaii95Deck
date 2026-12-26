@@ -1,4 +1,6 @@
-# Cyberdeck: Fedora minimal + sway for the RG DS+
+# Kawaii95Deck
+
+A cyberdeck for the Anbernic RG DS+: Fedora minimal + sway, with its own two-screen shell.
 
 A light Fedora 45 root for nibOS's slot B (`nibos-root-b`, p4), instead of Fedora + Phosh.
 Same kernel, Falcon FIT and boot path as the Phosh build, so only the root partition changes.
