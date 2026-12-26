@@ -1,7 +1,13 @@
 #!/bin/sh
 # The on-screen keyboard, started hidden (Select toggles it: rgds-padmap sends SIGRTMIN).
 # A script rather than an exec line in the sway config: sway splits commands on commas.
-# Rosé Pine: keys on overlay, special keys on surface, pressed on highlight med.
-exec wvkbd-mobintl --hidden -L 220 --landscape-layers simple,special \
-    --bg 191724 --fg 26233a --fg-sp 1f1d2e --press 403d52 --press-sp 403d52 \
-    --swipe 524f67 --swipe-sp 524f67 --text e0def4 --text-sp 908caa
+# Home writes the theme's colours, and stops the keyboard to have it start again with them.
+mine="${XDG_CONFIG_HOME:-$HOME/.config}/rgds/osk"
+while swaymsg -q -t get_version > /dev/null 2>&1; do
+    colors=$(grep -v '^#' "$mine" 2>/dev/null) ||            # Rosé Pine, until Home has been there
+        colors="--bg 191724 --fg 26233a --fg-sp 1f1d2e --press 403d52 --press-sp 403d52
+                --swipe 524f67 --swipe-sp 524f67 --text e0def4 --text-sp 908caa"
+    # shellcheck disable=SC2086
+    wvkbd-mobintl --hidden -L 220 --landscape-layers simple,special $colors
+    sleep 0.2
+done

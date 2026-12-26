@@ -1,5 +1,12 @@
 #!/bin/sh
 # The volume bar: wob reads levels written to $XDG_RUNTIME_DIR/wob.sock (rgds-volume writes them).
+# Home writes a copy of its settings in the theme's colours, and stops wob to have it start again.
 fifo="$XDG_RUNTIME_DIR/wob.sock"
+mine="${XDG_CONFIG_HOME:-$HOME/.config}/rgds/wob.ini"
 rm -f "$fifo" && mkfifo "$fifo"
-exec sh -c "tail -f '$fifo' | wob -c /etc/rgds/wob.ini"
+exec 3<> "$fifo"                                               # stays open between two writers
+while swaymsg -q -t get_version > /dev/null 2>&1; do
+    [ -r "$mine" ] && settings=$mine || settings=/etc/rgds/wob.ini
+    wob -c "$settings" <&3
+    sleep 0.2
+done

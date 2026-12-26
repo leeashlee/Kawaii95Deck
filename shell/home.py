@@ -11,7 +11,7 @@ RGDS_HOME_TEST=1 in the environment: the Start menu says what it would do, and d
 import os, socket, subprocess, sys, threading, time
 BORN = time.monotonic()
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import sdl
+import dress, sdl
 from look import *
 from settings import Settings
 from sway import Sway
@@ -34,7 +34,7 @@ OPENS = {
     "Notes": ("notes", f"env {TESTING} {HERE}/notes.py"),
     "Web": ("dillo", "dillo"),
     "YouTube": ("youtube", f"env {TESTING} {HERE}/youtube.py"),
-    "Videos": ("rgds-videos", "foot -a rgds-videos rgds-videos"),
+    "Videos": ("rgds-videos", "foot -a rgds-videos -f DotGothic16:pixelsize=24 rgds-videos"),
     "Terminal": ("foot", "foot"),
 }
 COMPANIONS = {"rgds-videos": ("mpv",), "youtube": ("youtube-video",)}                         # come back together with it
@@ -182,6 +182,7 @@ def main():
     draw()
     print(f"ready in {time.monotonic() - BORN:.2f} s, {top.w}x{top.h} and {bottom.w}x{bottom.h}", flush=True)
     sway = Sway(sdl.wake)
+    dress.put_on(sway)
     threading.Thread(target=listen, daemon=True).start()
     apps = sway.settle(quietly=True)
     draw()
@@ -246,6 +247,7 @@ def main():
                 menu, armed = None, 0
             if go and menu == 0:                                # the menu stays, to go on to the next
                 note = next_theme()
+                dress.put_on(sway)
             elif go:
                 _, confirm, action = POWER[menu - 1]
                 if confirm and not armed:
