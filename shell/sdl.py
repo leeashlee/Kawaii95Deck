@@ -93,7 +93,8 @@ class Screen:
 
 
 QUIT, WINDOW, KEYDOWN, MOUSEDOWN, FINGERDOWN, OURS = 0x100, 0x200, 0x300, 0x401, 0x700, 0x8000
-KEYS = {82: "up", 81: "down", 80: "left", 79: "right", 40: "a", 41: "b", 44: "x"}   # scancodes
+MOUSEMOVE, MOUSEUP, FINGERUP, FINGERMOVE = 0x400, 0x402, 0x701, 0x702
+KEYS = {82: "up", 81: "down", 80: "left", 79: "right", 40: "a", 41: "b", 43: "tab", 44: "x"}   # scancodes
 
 
 def check(ok, what):
@@ -204,10 +205,15 @@ def event(timeout):
     if kind == WINDOW:
         return "window", word(8), raw[12]
     if kind == KEYDOWN:
-        return "key", KEYS.get(word(16)), bool(raw[13])                  # True: held, repeating
-    if kind == MOUSEDOWN:
-        return "tap", word(8), word(20), word(24)
-    if kind == FINGERDOWN:                                               # 0 to 1 across the window
+        key = KEYS.get(word(16))
+        if key == "tab" and raw[24] & 3:                                 # with Shift (L1)
+            key = "backtab"
+        return "key", key, bool(raw[13])                                 # True: held, repeating
+    if kind in (MOUSEDOWN, MOUSEUP) or kind == MOUSEMOVE and word(16):   # moving counts if pressed
+        what = {MOUSEDOWN: "tap", MOUSEUP: "lift", MOUSEMOVE: "drag"}[kind]
+        return what, word(8), word(20), word(24)
+    if kind in (FINGERDOWN, FINGERUP, FINGERMOVE):                       # 0 to 1 across the window
         x, y = (c.c_float.from_buffer_copy(bytes(raw[at:at + 4])).value for at in (24, 28))
-        return "tap", word(44), int(x * 1024), int(y * 768)
+        what = {FINGERDOWN: "tap", FINGERUP: "lift", FINGERMOVE: "drag"}[kind]
+        return what, word(44), int(x * 1024), int(y * 768)
     return "other",

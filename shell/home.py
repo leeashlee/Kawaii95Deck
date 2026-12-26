@@ -4,18 +4,18 @@
 The D-pad or a tap picks a tile, and the top screen previews it. A, or a tap on the picked tile,
 opens it; closing the app brings Home back (sway.py), and so does the Home button, which leaves the
 app open. Home itself doesn't close with B. The Start button, or a tap on Start, opens the Start
-menu; the theme switch joins it later. Positions are the mockup's, in real pixels.
+menu; the theme switch joins it later. Settings (settings.py) is a screen of Home. Positions are
+the mockup's, in real pixels.
 RGDS_HOME_TEST=1 in the environment: the Start menu says what it would do, and doesn't do it.
 """
 import os, socket, subprocess, sys, time
 BORN = time.monotonic()
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import sdl
+from look import *
+from settings import Settings
 from sway import Sway
 
-INK, SOFT, LINE = "#e0def4", "#908caa", "#6e6a86"
-GROUND, PAPER, BAR, WELL, SEL, RING = "#191724", "#1f1d2e", "#403d52", "#26233a", "#524f67", "#ebbcba"
-GOLD = "#f6c177"
 TILES = [
     ("Notes", "Your encrypted notes.", "4 presses open them."),
     ("Web", "Pages open up here, on the top screen.", "Needs Wi-Fi."),
@@ -26,15 +26,14 @@ TILES = [
     ("Terminal", "A plain shell on the handheld.", "Always here if something breaks."),
     ("Settings", "Sound, brightness, Wi-Fi, battery.", ""),
 ]
-# What a tile opens: the app's name in sway, and the command. Notes, Videos and Settings run in the
-# terminal until they get their own screens; Videos does the YouTube search too.
+# What a tile opens: the app's name in sway, and the command. Notes and Videos run in the terminal
+# until they get their own screens; Videos does the YouTube search too. Settings is part of Home.
 OPENS = {
     "Notes": ("rgds-notes", "foot -a rgds-notes rgds-notes"),
     "Web": ("dillo", "dillo"),
     "YouTube": ("rgds-videos", "foot -a rgds-videos rgds-videos"),
     "Videos": ("rgds-videos", "foot -a rgds-videos rgds-videos"),
     "Terminal": ("foot", "foot"),
-    "Settings": ("rgds-settings", "foot -a rgds-settings rgds-settings"),
 }
 COMPANIONS = {"rgds-videos": ("mpv",)}                         # come back together with it
 # The Start menu: the words, the words that ask to confirm, and what it does (a message to
@@ -50,34 +49,6 @@ WARN = {"Switch to nibOS": "nibOS will then start every time."}  # shown up top 
 STEADY = 0.35                                                  # a second press sooner is a bounce
 PATIENCE = 20                                                  # seconds an app gets to show up
 COLUMNS = 4
-START = 24, 695, 140, 60
-BATTERY = "/sys/class/power_supply/rk817-battery/"
-
-
-def read(path):
-    try:
-        with open(path) as f:
-            return f.read().strip()
-    except OSError:
-        return ""
-
-
-def status():
-    """Read from the kernel, so it costs next to nothing."""
-    up = any(read(f"/sys/class/net/{n}/operstate") == "up"
-             for n in os.listdir("/sys/class/net") if n.startswith("wl"))
-    vpn = "fd7a115ca1e0" in read("/proc/net/if_inet6")          # Tailscale's own addresses
-    charge = read(BATTERY + "capacity") or "?"
-    return (time.strftime("%H:%M"), time.strftime("%a · %-d %b"), "Wi-Fi on" if up else "Wi-Fi off",
-            "VPN on" if vpn else "VPN off",
-            charge + "%" + ("+" if read(BATTERY + "status") == "Charging" else ""))
-
-
-def window(w, x, y, width, height, title):
-    w.box(x, y, width, height, PAPER, LINE)
-    w.fill(x + 3, y + 3, width - 6, 53, BAR)
-    w.fill(x + 3, y + 56, width - 6, 3, LINE)
-    w.text(x + 21, y + 10, title, INK)
 
 
 def tile_at(i):
@@ -87,13 +58,7 @@ def tile_at(i):
 def draw_top(w, sel, now, note=""):
     clock, date, wifi, vpn, battery = now
     w.fill(0, 0, 1024, 768, GROUND)
-    w.fill(0, 0, 1024, 56, PAPER)
-    w.fill(0, 53, 1024, 3, LINE)
-    w.text(20, 8, "Home", INK)
-    x = 1004
-    for part in (battery, vpn, wifi):
-        x -= w.text(x, 11, part, INK, 28, "right") + 28
-    w.fill(x, 0, 3, 53, LINE)
+    strip(w, "Home", (battery, vpn, wifi))
     window(w, 24, 84, 620, 285, "Clock")
     w.text(52, 143, clock, INK, 128, mono=True)
     w.text(52, 303, date, INK)
@@ -133,13 +98,7 @@ def draw_bottom(w, sel, menu=None, armed=False):
         w.box(x + 44, y + 28, 128, 128, WELL, LINE)
         w.text(x + 108, y + 76, "icon", SOFT, 28, "middle")
         w.text(x + 108, y + 180, name, INK, 32, "middle")
-    w.fill(0, 680, 1024, 88, PAPER)
-    w.fill(0, 680, 1024, 3, LINE)
-    w.box(*START, BAR if menu is None else SEL, LINE)
-    w.text(94, 706, "Start", INK, 32, "middle")
-    x = 1000
-    for part in ("back", "(B)", "open", "(A)"):
-        x -= w.text(x, 707, part, INK, 30, "right") + (12 if part in ("back", "open") else 30)
+    taskbar(w, "Start", (("(A)", "open"), ("(B)", "back")), menu is not None)
     if menu is not None:
         draw_menu(w, menu, armed)
     w.send()
@@ -155,15 +114,11 @@ def move(sel, way):
     return row * COLUMNS + column
 
 
-def inside(got, x, y, width, height):
-    return x <= got[2] < x + width and y <= got[3] < y + height
-
-
 def do(action):
     """Do what a Start menu row says. Returns what to tell the user."""
     if os.environ.get("RGDS_HOME_TEST"):
         print("would do:", action, flush=True)
-        return "Test: " + action.split()[-1]
+        return "" if action == "sleep" else "Test: " + action.split()[-1]
     try:
         if action == "sleep":
             with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
@@ -186,7 +141,12 @@ def main():
     menu, armed = None, 0                                       # the Start menu's row, and since when
     apps = set()                                                # the apps now open
 
+    settings = Settings(sdl.wake, POWER, do)
+
     def draw():
+        if settings.open:
+            settings.draw(top, bottom, now)
+            return
         draw_bottom(bottom, sel, menu, armed)
         draw_top(top, sel, now, words())
 
@@ -210,7 +170,7 @@ def main():
         if got is None:
             if status() != now:
                 now = status()
-                draw_top(top, sel, now, words())
+                draw()
             continue
         if got[0] == "quit":
             return
@@ -221,12 +181,20 @@ def main():
             while sway.pressed:
                 if sway.pressed.popleft() == "home":
                     menu, armed = None, 0
+                    settings.leave()
                     sway.home()
                 elif sway.focused():
+                    settings.leave()
                     menu, armed = (0 if menu is None else None), 0
                 else:
                     sway.run("fullscreen toggle")
             draw()
+            continue
+        if settings.open:
+            if got[0] in ("key", "tap", "drag", "lift") or got[0] == "window" and got[2] in (3, 5, 6, 14):
+                if got[0] != "window" or got[2] == 14:          # 14: asked to close
+                    note = settings.handle(got, bottom) or ""
+                draw()
             continue
         if got[0] == "tap" and got[1] == bottom.id and inside(got, *START):
             menu, armed = (0 if menu is None else None), 0
@@ -272,7 +240,10 @@ def main():
             draw()
         if go and not waiting:
             name = TILES[sel][0]
-            if name not in OPENS:
+            if name == "Settings":
+                note = ""
+                settings.enter()
+            elif name not in OPENS:
                 note = "Not yet: the server comes first."
             else:
                 app, command = OPENS[name]
