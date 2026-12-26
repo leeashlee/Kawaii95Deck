@@ -117,8 +117,10 @@ class Sway:
                 if space["name"] == shown != HOME[screen] and not any(windows(space)):
                     self.run(f"workspace {HOME[screen]}")
                     emptied = True
-                for w in windows(space):                       # an app or Start took it from Home
-                    if w["pid"] == os.getpid() and not w["fullscreen_mode"]:
+                full = any(w["fullscreen_mode"] for w in windows(space))
+                for w in windows(space):                       # an app, a video or Start took it
+                    ours = w["pid"] == os.getpid() or name(w) in OWN and not full
+                    if ours and not w["fullscreen_mode"]:
                         self.run(f"[con_id={w['id']}] fullscreen enable")
         if landed:
             self.run(f"[con_id={landed}] focus")               # the buttons follow the app

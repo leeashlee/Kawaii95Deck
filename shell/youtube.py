@@ -236,7 +236,7 @@ class Player:
         if title is None:
             self.tell(name="osd-overlay", id=1, format="none", data="")
             return
-        color = lambda c: f"&H{c[5:7]}{c[3:5]}{c[1:3]}&"
+        color = lambda c: (lambda c: f"&H{c[5:7]}{c[3:5]}{c[1:3]}&")(sdl.COLORS[c])
         box = lambda x, y, w, h, c: (f"{{\\an7\\pos({x},{y})\\bord0\\shad0\\1c{color(c)}\\p1}}"
                                      f"m 0 0 l {w} 0 {w} {h} 0 {h}")
         words = lambda x, y, text, c, an: (f"{{\\an{an}\\pos({x},{y})\\bord0\\shad0\\fnDejaVu Sans\\fs36\\q2"
@@ -247,7 +247,7 @@ class Player:
             words(52, 608, title, INK, 7), words(966, 608, note, GOLD, 9),
             words(52, 672, length(self.at), INK, 7), words(966, 672, length(self.total) if self.total else "live", INK, 9),
             box(200, 676, 620, 32, LINE), box(203, 679, 614, 26, WELL),
-            box(207, 683, max(1, round(606 * part)), 18, RING))))
+            box(207, 683, max(1, round(606 * part)), 18, FILL))))
 
     def stop(self):
         if self.p:
@@ -553,16 +553,16 @@ class YouTube:
         window(w, 24, 20, 970, 632, "YouTube")
         count, on = len(self.found), self.at < 0
         if count > ROWS:
-            w.text(974, 34, f"{self.first + 1}-{min(count, self.first + ROWS)} of {count}", SOFT, 28, "right")
+            w.text(974, 34, f"{self.first + 1}-{min(count, self.first + ROWS)} of {count}", TITLEINK, 28, "right")
         w.box(*FIELD, WELL, RING if on else LINE, 4 if on else 3)
         w.text(71, 118, w.fit(self.query, 32, 690), INK, 32)
-        w.box(*FIND, BAR, LINE)
+        w.box(*FIND, PAPER, LINE)
         w.text(884, 118, "Search", INK, 32, "middle")
         if not count:
             w.text(71, 220, w.fit(self.note, 30, 870), GOLD if self.wrong else SOFT, 30)
         for i, (video, title, _, long, _) in enumerate(self.found[self.first:self.first + ROWS]):
             on, y = self.first + i == self.at, 187 + i * 112
-            w.box(49, y, 920, 98, SEL if on else BAR, RING if on else LINE, 4 if on else 3)
+            w.box(49, y, 920, 98, SEL if on else PAPER, RING if on else LINE, 4 if on else 3)
             w.box(61, y + 14, 124, 70, WELL, LINE)
             word = ("wait" if video == self.wanted else "" if video != self.on else
                     "paused" if self.player.paused else "on")
@@ -572,7 +572,7 @@ class YouTube:
         busy = self.on or self.wanted
         if self.player.playing:
             taskbar(w, "Stop", (("(X)", "pause"), ("(L) (R)", "10 seconds"), ("(B)", "stop")))
-            w.box(*PAUSE, BAR, LINE)
+            w.box(*PAUSE, PAPER, LINE)
             w.text(260, 706, "Play" if self.player.paused else "Pause", INK, 32, "middle")
         else:
             taskbar(w, "Stop" if busy else "Home", (("(A)", "play"), ("(B)", "stop" if busy else "back")))
@@ -592,6 +592,7 @@ def main():
             if got and got[0] == "quit":
                 break
             new = app.tick()
+            new = themed() or new
             if got and got[0] != "other":
                 new = app.handle(got) or new
             app.draw_bar()

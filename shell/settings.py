@@ -561,7 +561,7 @@ class Settings:
         w.text(123, 220, "icon", SOFT, 28, "middle")
         w.text(215, 150, (read(BATTERY + "capacity") or "?") + "%", INK, 128, mono=True)
         w.text(215, 310, read(BATTERY + "status"), INK)
-        window(w, 24, 434, 970, 302, TABS[self.tab])
+        window(w, 24, 434, 970, 302, TABS[self.tab], True)
         w.box(59, 523, 184, 184, WELL, LINE)
         w.text(151, 598, "icon", SOFT, 28, "middle")
         if self.picked is None:
@@ -596,8 +596,8 @@ class Settings:
         w.box(49, 166, 920, 450, PAPER, LINE)
         for i, name in enumerate(TABS):
             x, y, width, height = self.tab_at(i, i == self.tab)
-            w.box(x, y, width, height, SEL if i == self.tab else WELL, LINE)
-            w.text(x + width // 2, y + 17, name, INK if i == self.tab else SOFT, 32, "middle")
+            w.box(x, y, width, height, TITLE2 if i == self.tab else WELL, LINE)
+            w.text(x + width // 2, y + 17, name, TITLEINK if i == self.tab else SOFT, 32, "middle")
         for i, (row, place) in enumerate(zip(rows, self.places(rows))):
             self.draw_row(w, row, place, i == self.picked)
         taskbar(w, "Home", (("(L) (R)", "tabs"), ("(A)", "select"), ("(B)", "back")))
@@ -609,7 +609,7 @@ class Settings:
         kind, label, value = row[:3]
         x, y, width, height = place
         if kind in ("slider", "button", "tile"):
-            w.box(x, y, width, height, SEL if on else BAR, RING if on else LINE, 4 if on else 3)
+            w.box(x, y, width, height, SEL if on else PAPER, RING if on else LINE, 4 if on else 3)
         if kind == "tile":
             w.box(x + 55, y + 22, 96, 96, WELL, LINE)
             asking = on and self.armed and value
@@ -620,7 +620,7 @@ class Settings:
             w.text(x + 107, y + 16, label, INK)
             w.text(x + 855, y + 16, value, SOFT, 32, "right")
             w.box(x + 107, y + 64, 748, 44, WELL, LINE)
-            w.fill(x + 115, y + 72, round(732 * row[3]), 28, RING)
+            w.fill(x + 115, y + 72, round(732 * row[3]), 28, FILL)
             return
         w.text(x + 107, y + 26, label, SOFT if kind == "info" else INK, 30 if kind == "slider" else 32)
         if kind != "slider":
@@ -629,29 +629,29 @@ class Settings:
         cx, cy, cw, ch = self.cells(place)
         w.box(cx, cy, cw, ch, WELL, LINE)
         for i in range(20):
-            w.fill(cx + 12 + round(i * 20.3), cy + 12, 16, ch - 24, RING if i < (value or 0) / STEP else BAR)
+            w.fill(cx + 12 + round(i * 20.3), cy + 12, 16, ch - 24, FILL if i < (value or 0) / STEP else WELL)
         w.text(x + 862, y + 26, "?" if value is None else f"{value}%", INK, 32, "right")
 
     def draw_list(self, w):
         window(w, 132, 116, 754, 556, "Choose a network")
         count = len(self.nets)
         if self.scanning:
-            w.text(868, 130, "Looking...", SOFT, 28, "right")
+            w.text(868, 130, "Looking...", TITLEINK, 28, "right")
         elif count > LIST:
-            w.text(868, 130, f"{self.first + 1}-{min(count, self.first + LIST)} of {count}", SOFT, 28, "right")
+            w.text(868, 130, f"{self.first + 1}-{min(count, self.first + LIST)} of {count}", TITLEINK, 28, "right")
         if not count and not self.scanning:
             w.text(157, 210, "Nothing nearby. Is Wi-Fi on?", SOFT, 30)
         for i, (name, bars, note, _) in enumerate(self.nets[self.first:self.first + LIST]):
             x, y, width, height = self.row_at(i)
             on = self.first + i == self.at
-            w.box(x, y, width, height, SEL if on else BAR, RING if on else LINE, 4 if on else 3)
+            w.box(x, y, width, height, SEL if on else PAPER, RING if on else LINE, 4 if on else 3)
             for b in range(4):
                 tall = 12 + b * 8
-                w.fill(x + 23 + b * 12, y + 60 - tall, 8, tall, INK if b < bars else LINE)
+                w.fill(x + 23 + b * 12, y + 60 - tall, 8, tall, INK if b < bars else LOW)
             note = "Connecting..." if name == self.joining else "Didn't connect" if name == self.trouble else note
             w.text(x + 90, y + 22, self.short(name), INK)
             w.text(x + width - 20, y + 24, note, GOLD if name in (self.joining, self.trouble) else SOFT, 28, "right")
         for i, (place, words) in enumerate(((self.AGAIN, "Scan again"), (self.CLOSE, "Close"))):
             on = self.at == count + i
-            w.box(*place, SEL if on else BAR, RING if on else LINE, 4 if on else 3)
+            w.box(*place, SEL if on else PAPER, RING if on else LINE, 4 if on else 3)
             w.text(place[0] + place[2] // 2, place[1] + 11, words, INK, 30, "middle")

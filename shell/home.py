@@ -4,7 +4,7 @@
 The D-pad or a tap picks a tile, and the top screen previews it. A, or a tap on the picked tile,
 opens it; closing the app brings Home back (sway.py), and so does the Home button, which leaves the
 app open. Home itself doesn't close with B. The Start button, or a tap on Start, opens the Start
-menu; the theme switch joins it later. Settings (settings.py) is a screen of Home. Positions are
+menu, with the theme switch on top. Settings (settings.py) is a screen of Home. Positions are
 the mockup's, in real pixels.
 RGDS_HOME_TEST=1 in the environment: the Start menu says what it would do, and doesn't do it.
 """
@@ -67,7 +67,7 @@ def draw_top(w, sel, now, note=""):
     w.box(448, 168, 168, 168, WELL, LINE)
     w.text(532, 234, "picture", SOFT, 28, "middle")
     name, line, state = TILES[sel]
-    window(w, 24, 402, 970, 334, name)
+    window(w, 24, 402, 970, 334, name, True)
     w.box(59, 499, 200, 200, WELL, LINE)
     w.text(159, 582, "icon", SOFT, 28, "middle")
     w.text(295, 526, name, INK, 48)
@@ -76,15 +76,19 @@ def draw_top(w, sel, now, note=""):
     w.send()
 
 
+MENU = 24, 86, 500, 582
+ROWS = 1 + len(POWER)                                          # the theme, then POWER
+
+
 def row_at(i):
-    return 47, 264 + i * 98, 454, 88
+    return 47, 166 + i * 98, 454, 88
 
 
 def draw_menu(w, at, armed):
-    window(w, 24, 184, 500, 484, "Start")
-    for i, (name, confirm, _) in enumerate(POWER):
+    window(w, *MENU, "Start", True)
+    for i, (name, confirm, _) in enumerate([("Theme: " + theme_name(), "", "")] + POWER):
         x, y, width, height = row_at(i)
-        w.box(x, y, width, height, SEL if i == at else BAR, RING if i == at else LINE)
+        w.box(x, y, width, height, SEL if i == at else PAPER, RING if i == at else LINE)
         w.box(x + 14, y + 12, 64, 64, WELL, LINE)
         w.text(x + 98, y + 24, confirm if armed and i == at else name, GOLD if armed and i == at else INK)
 
@@ -168,8 +172,8 @@ def main():
         draw_top(top, sel, now, words())
 
     def words():
-        if menu is not None and armed and POWER[menu][0] in WARN:
-            return WARN[POWER[menu][0]]
+        if menu and armed and POWER[menu - 1][0] in WARN:
+            return WARN[POWER[menu - 1][0]]
         app = OPENS.get(TILES[sel][0], (None,))[0]
         return note or ("Open now. Press A to go back to it." if app in apps else "")
 
@@ -185,6 +189,7 @@ def main():
         if settings.keys and settings.keys.next:                # Delete is held
             rest = min(rest, max(0, settings.keys.next - time.monotonic()))
         got = sdl.event(1000 * rest)
+        themed()
         if settings.keys and settings.keys.tick():
             draw()
         if waiting and time.monotonic() >= until:
@@ -228,17 +233,19 @@ def main():
         if menu is not None and got[0] in ("key", "tap"):
             go = got[0] == "key" and got[1] == "a" and not got[2]
             if got[0] == "tap":
-                hit = [i for i in range(len(POWER)) if got[1] == bottom.id and inside(got, *row_at(i))]
+                hit = [i for i in range(ROWS) if got[1] == bottom.id and inside(got, *row_at(i))]
                 if hit:
                     go, armed, menu = True, armed if hit[0] == menu else 0, hit[0]
-                elif not inside(got, 24, 184, 500, 484):
+                elif not inside(got, *MENU):
                     menu, armed = None, 0
             elif got[1] in ("up", "down"):
-                menu, armed = min(len(POWER) - 1, max(0, menu + (1 if got[1] == "down" else -1))), 0
+                menu, armed = min(ROWS - 1, max(0, menu + (1 if got[1] == "down" else -1))), 0
             elif got[1] == "b":
                 menu, armed = None, 0
-            if go:
-                _, confirm, action = POWER[menu]
+            if go and menu == 0:                                # the menu stays, to go on to the next
+                note = next_theme()
+            elif go:
+                _, confirm, action = POWER[menu - 1]
                 if confirm and not armed:
                     armed = time.monotonic()
                 elif not confirm or time.monotonic() - armed > STEADY:

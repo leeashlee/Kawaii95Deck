@@ -122,7 +122,11 @@ def screens():
     return found
 
 
+COLORS = {}                                                    # the theme's: name -> "#rrggbb" (look.py)
+
+
 def rgb(text):
+    text = COLORS.get(text, text)
     return tuple(int(text[i:i + 2], 16) for i in (1, 3, 5))
 
 

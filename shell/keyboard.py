@@ -161,7 +161,7 @@ class Keyboard:
             for k, (key, x, y, width, height) in enumerate(row):
                 on = (r, k) == (self.row, self.key)
                 lit = on or key == "shift" and self.shift
-                w.box(x, y, width, height, SEL if lit else BAR if len(key) > 1 else WELL,
+                w.box(x, y, width, height, SEL if lit else LOW if len(key) > 1 else PAPER,
                       RING if on else LINE, 4 if on else 3)
                 if len(key) > 1:
                     w.text(x + width // 2, y + (height - 38) // 2, words.get(key, key),
