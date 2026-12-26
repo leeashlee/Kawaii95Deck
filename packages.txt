@@ -44,6 +44,8 @@ mesa-libEGL
 mesa-libgbm
 brightnessctl
 wob
+# Home and the shell's own programs (shell/) draw and read the buttons with SDL2.
+SDL2_ttf
 # For wvkbd (the on-screen keyboard, built from source by build-rootfs.sh).
 cairo
 pango

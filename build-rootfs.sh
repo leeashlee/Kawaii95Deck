@@ -62,6 +62,14 @@ chroot "$R" depmod "$kver"
 say "Overlay files"
 cp -R --no-preserve=ownership /src/cyberdeck/files/. "$R/"
 chmod 0755 "$R"/usr/local/bin/*
+# Home and its programs.
+install -d "$R/usr/local/lib/rgds-shell"
+install -m 0644 /src/cyberdeck/shell/*.py "$R/usr/local/lib/rgds-shell/"
+for f in home notes youtube; do chmod 0755 "$R/usr/local/lib/rgds-shell/$f.py"; done
+for f in "$R"/usr/local/lib/rgds-shell/*.py; do          # ready-made bytecode: it starts sooner
+    chroot "$R" python3 -m py_compile "${f#"$R"}"
+done
+chroot "$R" python3 -c 'import ctypes; [ctypes.CDLL(l) for l in ("libSDL2-2.0.so.0", "libSDL2_ttf-2.0.so.0", "libwayland-client.so.0")]'
 chmod 0440 "$R/etc/sudoers.d/10-wheel-nopasswd"
 
 say "System settings"

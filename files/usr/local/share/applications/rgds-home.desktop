@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Home
+Comment=The home screen on both screens, if it isn't open
+Exec=rgds-home
+Terminal=false
