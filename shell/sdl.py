@@ -38,6 +38,7 @@ for lib, name, result, args in (
         (S, "SDL_CreateRGBSurfaceWithFormatFrom", Surf, [P] + [c.c_int] * 4 + [c.c_uint32]),
         (S, "SDL_GetWindowID", c.c_uint32, [P]),
         (S, "SDL_RaiseWindow", None, [P]),
+        (S, "SDL_SetWindowKeyboardGrab", None, [P, c.c_int]),
         (S, "SDL_FillRect", c.c_int, [Surf, c.POINTER(Rect), c.c_uint32]),
         (S, "SDL_MapRGB", c.c_uint32, [P] + [c.c_uint8] * 3),
         (S, "SDL_UpperBlit", c.c_int, [Surf, P, Surf, c.POINTER(Rect)]),
@@ -186,6 +187,11 @@ class Window:
         W.wl_display_dispatch_queue_pending(Screen.display, Screen.queue)
 
 
+def grab(window, on):
+    """Get every key while the window has the focus, but for sway's bindings marked --inhibited."""
+    S.SDL_SetWindowKeyboardGrab(window.win, on)
+
+
 def wake():
     """Make event() return "woken". Safe to call from another thread."""
     S.SDL_PushEvent((c.c_uint8 * 128)(*OURS.to_bytes(4, "little")))
@@ -208,6 +214,8 @@ def event(timeout):
         key = KEYS.get(word(16))
         if key == "tab" and raw[24] & 3:                                 # with Shift (L1)
             key = "backtab"
+        if raw[25] & 0x0c:                                               # with Super: only Y is for us
+            key = "y" if key == "x" else None
         return "key", key, bool(raw[13])                                 # True: held, repeating
     if kind in (MOUSEDOWN, MOUSEUP) or kind == MOUSEMOVE and word(16):   # moving counts if pressed
         what = {MOUSEDOWN: "tap", MOUSEUP: "lift", MOUSEMOVE: "drag"}[kind]

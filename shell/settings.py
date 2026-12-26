@@ -4,7 +4,8 @@ Raised rows can be changed, flat ones only tell you something. Commands run on a
 own, which also reads the state again every few seconds while Settings is open, so a button press
 never waits. The slow ones (Wi-Fi, Tailscale) each get another, so the volume never waits for them.
 """
-import json, os, shutil, subprocess, threading, time
+import json, os, shutil, subprocess, threading, time, uuid
+from keyboard import Keyboard, field
 from look import *
 
 BACKLIGHTS = {"top": "backlight1", "bottom": "backlight0"}     # board.conf: NIBOS_BACKLIGHTS
@@ -62,7 +63,10 @@ def nmcli(*args, **more):
 
 
 def networks(scan):
-    """[(name, bars, note)], the connected one first, then the strongest."""
+    """[(name, bars, note, security)], the connected one first, then the strongest."""
+    if os.environ.get("RGDS_HOME_TEST"):                       # so a test can't join a neighbour's
+        return [("Pretend home", 4, "Connected", "WPA2"), ("Pretend cafe", 3, "Locked", "WPA2 WPA3"),
+                ("Pretend office", 2, "Needs a login", "WPA2 802.1X")]
     saved = [line.split(":")[0] for line in run("nmcli", "-t", "-f", "UUID,TYPE", "connection")[1].splitlines()
              if line.endswith(":802-11-wireless")]
     known = set(run("nmcli", "-e", "no", "-g", "802-11-wireless.ssid", "connection", "show", *saved)[1]
@@ -74,23 +78,43 @@ def networks(scan):
         if name:
             strength = int(signal or 0) + 1000 * (used == "*")
             note = ("Connected" if used == "*" else "Saved" if name in known else
-                    "Locked" if security.strip("-") else "Open")
+                    "Needs a login" if "802.1X" in security else "Locked" if security.strip("-") else "Open")
             if strength > best.get(name, (-1,))[0]:
-                best[name] = strength, note
-    return [(name, 1 + min(3, strength % 1000 // 25), note)
-            for name, (strength, note) in sorted(best.items(), key=lambda n: -n[1][0])]
+                best[name] = strength, note, security
+    return [(name, 1 + min(3, strength % 1000 // 25), note, security)
+            for name, (strength, note, security) in sorted(best.items(), key=lambda n: -n[1][0])]
+
+
+def save(name, password, security, **more):
+    """Save a new locked network, and return its id. NetworkManager reads it from a file, so the
+    password goes through a pipe: in a command, sudo would write it to the log."""
+    made = str(uuid.uuid4())
+    path = f"/etc/NetworkManager/system-connections/{made}.nmconnection"
+    wpa3 = "WPA3" in security and "WPA2" not in security and "WPA1" not in security
+    secret = password.replace("\\", "\\\\").replace(" ", "\\s")
+    lines = ["[connection]", "id=" + "".join(c for c in name if c.isprintable()).replace("\\", "\\\\"), f"uuid={made}", "type=wifi",
+             *(f"{k}={v}" for k, v in more.items()),
+             "[wifi]", "ssid=" + "".join(f"{b};" for b in name.encode()),
+             "[wifi-security]", f"key-mgmt={'sae' if wpa3 else 'wpa-psk'}", f"psk={secret}"]
+    run("sudo", "-n", "install", "-m", "600", "/dev/stdin", path, give="\n".join(lines) + "\n")
+    ok = nmcli("connection", "load", path)[0]
+    if not ok:
+        run("sudo", "-n", "rm", "-f", path)
+    return made if ok else None
 
 
 class Settings:
-    def __init__(self, wake, power, do):
+    def __init__(self, bottom, wake, power, do):
         """power: the Start menu's rows, do(action): does one."""
-        self.wake, self.power, self.do = wake, power, do
+        self.bottom, self.wake, self.power, self.do = bottom, wake, power, do
         self.open = False
         self.know = {"volume": None, "muted": False, "output": "...", "wifi": "...", "on": True,
                      "address": "...", "tailscale": "..."}
         self.jobs, self.ready = {}, threading.Condition()
         self.busy = set()                                      # what a slow job is changing
         self.nets, self.scanning, self.joining = [], False, None
+        self.keys, self.asked, self.hidden = None, None, False # the keyboard, and for which network
+        self.wrong = None                                      # the network and password that failed
         threading.Thread(target=self.work, daemon=True).start()
 
     # --- the thread that runs commands -------------------------------------------------------
@@ -215,10 +239,15 @@ class Settings:
             self.at = min(self.at, len(self.nets) + 1)
         self.aside("scan", look)
 
-    def join(self, name, note):
+    def join(self, name, note, security):
         if note == "Connected" or self.joining:
             return
-        if note == "Locked":                                   # new here: nmtui asks for its password
+        if note == "Locked" and "WPA" in security:
+            again = self.wrong and self.wrong[0] == name
+            self.asked, self.hidden = (name, security), False
+            self.keys = Keyboard(self.bottom, self.wrong[1] if again else "", "join", "Hide", 64)
+            return
+        if note in ("Locked", "Needs a login"):                # rare kinds: nmtui asks what it needs
             self.choosing = False
             self.start("rgds-wifi", "nmtui-connect", name)
             return
@@ -229,6 +258,40 @@ class Settings:
             self.joining, self.trouble = None, "" if ok else name
             self.nets = networks(False)
         self.aside("join", connect)
+
+    def typed(self, said):
+        """What the keyboard says: join with the password, hide it, or go back to the list."""
+        name, security = self.asked
+        password = self.keys.text
+        if said == "extra":
+            self.hidden = not self.hidden
+            self.keys.extra = "Show" if self.hidden else "Hide"
+        elif said == "back" or said == "enter" and password:
+            self.stop_typing()
+        if said != "enter" or not password:
+            return
+        self.joining, self.trouble, self.wrong = name, "", None
+
+        def connect():
+            if os.environ.get("RGDS_HOME_TEST"):               # fails, so both ways can be seen
+                print("would do:", "join with", password, flush=True)
+                time.sleep(1)
+                self.joining, self.trouble, self.wrong = None, name, (name, password)
+                return
+            made = save(name, password, security)
+            ok = made and nmcli("--wait", "40", "connection", "up", "uuid", made, timeout=50)[0]
+            if made and not ok:                                # or it would count as saved
+                nmcli("connection", "delete", "uuid", made)
+            if not ok:
+                self.wrong = name, password
+            self.joining, self.trouble = None, "" if ok else name
+            self.nets = networks(False)
+        self.aside("join", connect)
+
+    def stop_typing(self):
+        if self.keys:
+            self.keys.close()
+        self.keys = None
 
     # --- the rows ----------------------------------------------------------------------------
 
@@ -300,6 +363,8 @@ class Settings:
         self.turn(tab)
 
     def leave(self):
+        self.stop_typing()
+        self.wrong = None
         self.open = self.choosing = False
 
     def turn(self, tab):
@@ -316,6 +381,11 @@ class Settings:
     def handle(self, got, bottom):
         """A key or a touch on Settings. Returns what to tell the user on Home, or None to stay."""
         kind = got[0]
+        if self.keys:
+            said = self.keys.handle(got)
+            if said:
+                self.typed(said)
+            return None
         if kind == "window":                                   # B held asks a window to close
             if self.choosing:
                 self.choosing = False
@@ -463,7 +533,7 @@ class Settings:
 
     def pick(self, i):
         if i < len(self.nets):
-            self.join(self.nets[i][0], self.nets[i][2])
+            self.join(self.nets[i][0], *self.nets[i][2:])
         elif i == len(self.nets):
             self.at = i
             if not self.scanning:
@@ -474,6 +544,10 @@ class Settings:
     # --- drawing -----------------------------------------------------------------------------
 
     def draw(self, top, bottom, now):
+        if self.keys:
+            self.draw_password(top, now)
+            self.keys.draw()
+            return
         rows = self.rows()
         self.draw_top(top, rows, now)
         self.draw_bottom(bottom, rows)
@@ -500,6 +574,20 @@ class Settings:
         w.text(275, 540, name, INK, 48)
         w.text(275, 608, line, INK, 30)
         w.text(275, 658, more, GOLD if self.armed else SOFT, 30)
+        w.send()
+
+    def draw_password(self, w, now):
+        clock, _, wifi, vpn, battery = now
+        text, again = self.keys.text, self.wrong and self.wrong[0] == self.asked[0]
+        w.fill(0, 0, 1024, 768, GROUND)
+        strip(w, "Settings", (clock, battery, vpn, wifi))
+        window(w, 24, 84, 970, 652, "Join a network")
+        w.text(64, 180, self.short(self.asked[0], 30), INK, 48)
+        w.text(64, 262, "Password", SOFT, 30)
+        field(w, 64, 312, 890, 200, "•" * len(text) if self.hidden else text, self.keys.at)
+        w.text(64, 540, "It didn't connect. Check the password." if again else "It has at least 8 characters.",
+               GOLD if again else SOFT, 30)
+        w.text(64, 600, "(L) (R) move the cursor", SOFT, 30)
         w.send()
 
     def draw_bottom(self, w, rows):
@@ -553,7 +641,7 @@ class Settings:
             w.text(868, 130, f"{self.first + 1}-{min(count, self.first + LIST)} of {count}", SOFT, 28, "right")
         if not count and not self.scanning:
             w.text(157, 210, "Nothing nearby. Is Wi-Fi on?", SOFT, 30)
-        for i, (name, bars, note) in enumerate(self.nets[self.first:self.first + LIST]):
+        for i, (name, bars, note, _) in enumerate(self.nets[self.first:self.first + LIST]):
             x, y, width, height = self.row_at(i)
             on = self.first + i == self.at
             w.box(x, y, width, height, SEL if on else BAR, RING if on else LINE, 4 if on else 3)

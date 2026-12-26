@@ -8,7 +8,7 @@ menu; the theme switch joins it later. Settings (settings.py) is a screen of Hom
 the mockup's, in real pixels.
 RGDS_HOME_TEST=1 in the environment: the Start menu says what it would do, and doesn't do it.
 """
-import os, socket, subprocess, sys, time
+import os, socket, subprocess, sys, threading, time
 BORN = time.monotonic()
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import sdl
@@ -131,6 +131,21 @@ def do(action):
     return "One moment..." if done else "That didn't work."
 
 
+def listen():
+    """Have the corner follow Wi-Fi and Tailscale at once: the kernel tells of every change."""
+    known = status()[2:4]
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as s:
+        s.bind((0, 0x101))                                      # links, and IPv6 addresses
+        while True:
+            try:
+                s.recv(65536)
+            except OSError:                                     # too many at once: look anyway
+                pass
+            if status()[2:4] != known:
+                known = status()[2:4]
+                sdl.wake()
+
+
 def main():
     sdl.start("rgds-home")
     (tx, ty), (bx, by) = sorted(sdl.screens(), key=lambda at: at[1])[:2]
@@ -141,7 +156,7 @@ def main():
     menu, armed = None, 0                                       # the Start menu's row, and since when
     apps = set()                                                # the apps now open
 
-    settings = Settings(sdl.wake, POWER, do)
+    settings = Settings(bottom, sdl.wake, POWER, do)
 
     def draw():
         if settings.open:
@@ -159,11 +174,17 @@ def main():
     draw()
     print(f"ready in {time.monotonic() - BORN:.2f} s, {top.w}x{top.h} and {bottom.w}x{bottom.h}", flush=True)
     sway = Sway(sdl.wake)
+    threading.Thread(target=listen, daemon=True).start()
     apps = sway.settle(quietly=True)
     draw()
     while True:
         rest = 10 - time.time() % 10                            # wakes every 10 s for the status
-        got = sdl.event(1000 * (min(rest, max(0, until - time.monotonic())) if waiting else rest))
+        rest = min(rest, max(0, until - time.monotonic())) if waiting else rest
+        if settings.keys and settings.keys.next:                # Delete is held
+            rest = min(rest, max(0, settings.keys.next - time.monotonic()))
+        got = sdl.event(1000 * rest)
+        if settings.keys and settings.keys.tick():
+            draw()
         if waiting and time.monotonic() >= until:
             waiting, note = None, "It didn't open. Press A to try again."
             draw()
@@ -175,7 +196,8 @@ def main():
         if got[0] == "quit":
             return
         if got[0] == "woken":                                   # a window opened, closed or moved,
-            apps = sway.settle()                                # or Start or Home was pressed
+            apps = sway.settle()                                # or Start or Home was pressed, or
+            now = status()                                      # Wi-Fi or Tailscale changed
             if waiting in apps:
                 waiting, note = None, ""
             while sway.pressed:
@@ -194,7 +216,8 @@ def main():
             if got[0] in ("key", "tap", "drag", "lift") or got[0] == "window" and got[2] in (3, 5, 6, 14):
                 if got[0] != "window" or got[2] == 14:          # 14: asked to close
                     note = settings.handle(got, bottom) or ""
-                draw()
+                if not settings.keys or got[0] not in ("drag", "lift"):
+                    draw()
             continue
         if got[0] == "tap" and got[1] == bottom.id and inside(got, *START):
             menu, armed = (0 if menu is None else None), 0
