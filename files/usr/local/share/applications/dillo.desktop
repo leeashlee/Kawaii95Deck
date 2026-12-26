@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Web
+Comment=Dillo: light, no JavaScript
+Exec=rgds-open Web
+Terminal=false

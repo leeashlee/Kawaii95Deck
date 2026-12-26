@@ -2,5 +2,5 @@
 Type=Application
 Name=Videos
 Comment=Search YouTube by name, open a link or play a downloaded video
-Exec=foot -a rgds-videos -f DotGothic16:pixelsize=24 rgds-videos
+Exec=rgds-open Videos
 Terminal=false

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
 Name=Settings
-Comment=Volume, brightness, Wi-Fi, Tailscale, battery, power
-Exec=rgds-settings
-Terminal=true
+Comment=Sound, brightness, Wi-Fi, battery, power
+Exec=rgds-open Settings
+Terminal=false

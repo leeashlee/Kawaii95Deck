@@ -2,5 +2,5 @@
 Type=Application
 Name=Notes
 Comment=Encrypted notes (age)
-Exec=rgds-notes
-Terminal=true
+Exec=rgds-open Notes
+Terminal=false

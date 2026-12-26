@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=A plain shell on the handheld
+Exec=foot
+Terminal=false

@@ -52,16 +52,19 @@ def name(window):
 class Sway:
     def __init__(self, changed):
         """changed() is called from another thread whenever a window opens, closes or moves, or
-        when Start or Home is pressed, which is then in self.pressed."""
+        when Start or Home is pressed or the Y menu asks for an app (rgds-open), which is then
+        in self.pressed: "start", "home" or "open ..."."""
         self.s, self.count, self.pressed = connect(), 0, collections.deque()
         events = connect()
-        ask(events, 2, '["window", "binding"]')
+        ask(events, 2, '["window", "binding", "tick"]')
 
         def listen():
             try:
                 while True:
                     news = receive(events)[1]
                     button = BUTTONS.get(news.get("binding", {}).get("symbol"))
+                    if not button and str(news.get("payload")).startswith("rgds-open "):
+                        button = news["payload"].removeprefix("rgds-")
                     if button:
                         self.pressed.append(button)
                     if button or news.get("change") in ("new", "close", "move", "fullscreen_mode"):

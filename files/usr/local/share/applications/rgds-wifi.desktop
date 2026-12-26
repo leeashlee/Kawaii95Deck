@@ -2,5 +2,5 @@
 Type=Application
 Name=Wi-Fi
 Comment=Pick a network
-Exec=nmtui-connect
-Terminal=true
+Exec=rgds-open Wi-Fi
+Terminal=false

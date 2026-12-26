@@ -1,0 +1,17 @@
+#!/bin/sh
+# What the Y menu runs: rgds-open Notes (or another tile's name), Wi-Fi or Home.
+# Home does it when it runs, so an app that's open already comes to the front. Home hears of it as
+# a "tick" from sway (shell/sway.py). Without Home, each starts on its own.
+if pgrep -x home.py > /dev/null; then
+    exec swaymsg -q -t send_tick "rgds-open $1"
+fi
+shell=/usr/local/lib/rgds-shell
+case "$1" in
+    Notes) exec "$shell/notes.py" ;;
+    YouTube) exec "$shell/youtube.py" ;;
+    Web) exec dillo ;;
+    Videos) exec foot -a rgds-videos -f DotGothic16:pixelsize=24 rgds-videos ;;
+    Settings) exec foot rgds-settings ;;
+    Wi-Fi) exec foot nmtui-connect ;;
+    Home) exec rgds-home ;;
+esac

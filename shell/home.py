@@ -179,6 +179,21 @@ def main():
         app = OPENS.get(TILES[sel][0], (None,))[0]
         return note or ("Open now. Press A to go back to it." if app in apps else "")
 
+    def launch():
+        """Open the picked tile's app, or bring it to the front."""
+        nonlocal waiting, until, note
+        name = TILES[sel][0]
+        if name == "Settings":
+            note = ""
+            settings.enter()
+        elif name not in OPENS:
+            note = "Not yet: the server comes first."
+        elif not waiting:
+            app, command = OPENS[name]
+            if not sway.show(app, *(COMPANIONS.get(app, ()) if app in apps else ())):
+                waiting, until, note = app, time.monotonic() + PATIENCE, f"Opening {name}..."
+                sway.open(command)
+
     draw()
     print(f"ready in {time.monotonic() - BORN:.2f} s, {top.w}x{top.h} and {bottom.w}x{bottom.h}", flush=True)
     sway = Sway(sdl.wake)
@@ -211,10 +226,18 @@ def main():
             if waiting in apps:
                 waiting, note = None, ""
             while sway.pressed:
-                if sway.pressed.popleft() == "home":
+                button = sway.pressed.popleft()
+                if button == "home" or button.startswith("open "):
                     menu, armed = None, 0
                     settings.leave()
-                    sway.home()
+                    wish = button.removeprefix("open ")         # from the Y menu
+                    sway.home()                                 # apps start from here, not in an app
+                    if wish == "Wi-Fi":
+                        settings.enter(1)
+                        settings.choose()
+                    elif wish in [name for name, *_ in TILES]:
+                        sel = [name for name, *_ in TILES].index(wish)
+                        launch()
                 elif sway.focused():
                     settings.leave()
                     menu, armed = (0 if menu is None else None), 0
@@ -275,17 +298,7 @@ def main():
                 note = ""
             draw()
         if go and not waiting:
-            name = TILES[sel][0]
-            if name == "Settings":
-                note = ""
-                settings.enter()
-            elif name not in OPENS:
-                note = "Not yet: the server comes first."
-            else:
-                app, command = OPENS[name]
-                if not sway.show(app, *(COMPANIONS.get(app, ()) if app in apps else ())):
-                    waiting, until, note = app, time.monotonic() + PATIENCE, f"Opening {name}..."
-                    sway.open(command)
+            launch()
             draw()
 
 

@@ -1,0 +1,6 @@
+# Hides Fedora's entry with this name from the Y menu.
+[Desktop Entry]
+Type=Application
+Name=footclient
+Exec=true
+NoDisplay=true

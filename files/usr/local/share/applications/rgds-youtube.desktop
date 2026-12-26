@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=YouTube
+Comment=Search YouTube and watch
+Exec=rgds-open YouTube
+Terminal=false
