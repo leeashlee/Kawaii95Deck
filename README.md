@@ -10,7 +10,7 @@ nibOS on slot A is untouched and stays the fallback (hold A at power-on).
 
 | | |
 |---|---|
-| Session | greetd logs `ashlee` straight into sway. No bars or borders; each app fills its screen. Top (DSI-2) is for content: video, web. Bottom (DSI-1, touch) is for the terminal and menus. |
+| Session | greetd logs the user straight into sway. No bars or borders; each app fills its screen. Top (DSI-2) is for content: video, web. Bottom (DSI-1, touch) is for the terminal and menus. |
 | Buttons | `rgds-padmap`, as before: D-pad arrows, A Enter/click, B Esc, X Space, L1/R1 Tab, stick pointer. **Y** opens or closes the app menu (fuzzel), **Home** goes back to the custom Home (`shell/`) and leaves the app open (the app menu while Home isn't running), **hold B** (0.7 s) closes the app (a tap is Esc), **L2 / R2** move an app to the top / bottom screen, **Start** fullscreen (on Home: the Start menu), **Select** shows or hides the on-screen keyboard (wvkbd, built from source). sway starts Home at login through `rgds-home`, which opens it again after a crash (after 3 in a minute it opens a terminal instead). The themes (Dawn, Retro Girly, Moon) are in `shell/look.py`; Start → Theme changes them, and the choice is kept in `~/.config/rgds/theme`. The pixel fonts are in `files/usr/share/fonts/rgds` (SIL Open Font License); letters they lack are drawn in DejaVu. Home's own screens have their own keyboard (`shell/keyboard.py`): there **X** is Shift, **Y** a space, **B** deletes (held: goes back), **L1 / R1** move the cursor. The volume keys step by 5% and show a bar on the bottom screen (wob). |
 | Status line | Bottom screen: Tailscale, Wi-Fi, battery, clock (`rgds-status`). |
 | Server | `Server` tile: `mosh` into the server's `tmux` session over Tailscale (falls back to `ssh`). The server's Tailscale name is asked for once, then kept in `~/.config/rgds/server`. The server needs `mosh` installed. |
@@ -21,12 +21,12 @@ nibOS on slot A is untouched and stays the fallback (hold A at power-on).
 | Wi-Fi | At every boot, `rgds-wifi-import` adds the networks nibOS has saved (iwd's files on `nibos-state`, read-only), so a fresh flash is online at once; no password is in the image. Also `fedora-wifi.txt` on the NIBOS partition, or the `Wi-Fi` tile (`nmtui`). |
 | Sound | Both sound drivers loaded at boot (`modules-load.d`; `modprobe.d/dist-alsa.conf` replaces a Fedora rule that needs `snd-seq`, which this kernel lacks), nibOS's WirePlumber rules (speakers the default), and a silent stream that keeps the speaker amps locked (`rgds-speakers-keepalive`, a user service). The amps use the maker's tuning (speaker protection on, higher gain) if `fedora-kernel/aw88166-official.bin` is there, copied from your own BananaOS or stock card; else nibOS's. That file isn't redistributable, so **keep images built with it private**. `rgds-volume` has a gentler curve than PipeWire's: 50% is 9 dB below full, not 18. `rgds-audio-switch` (a user service) sends the sound to the headphones while they're plugged in. They start at 20% at most each time. `files/usr/share/alsa/ucm2/Rockchip/rk817-sound/HiFi.conf` is Fedora's with one line added, which sets the headphone chip to full (it was stuck 20 dB down); an `alsa-ucm` update puts Fedora's back. |
 | Sleep | Deep sleep (about 49 mA, nibOS's measurement). A tap of the power button or closing the lid sleeps; holding the power button 2 s powers off (`rgds-padmap`; logind handles the lid). The USB host controller hangs the kernel if it's suspended, so `system-sleep/rgds-unbind` unbinds it around sleep, as nibOS does. The screens go dark at once; the device itself is asleep about 2.5 s later, once NetworkManager lets go of Wi-Fi. Wi-Fi is back about 8 s after waking. |
-| Data | NIBOS-DATA (exFAT) is mounted at `/data`, owned by `ashlee`. |
+| Data | NIBOS-DATA (exFAT) is mounted at `/data`, owned by the user. |
 | Settings | `Settings` in the menu (`rgds-settings`, in the terminal until the shell has its own): volume and output, each screen's brightness, Wi-Fi, Tailscale, battery and battery protect, memory and storage, sleep, restart, power off, switch to nibOS. D-pad moves and changes, A selects, B quits; power actions need A twice. The `video` group may set brightness (`70-rgds-backlight.rules`), as on nibOS. |
 | Left out | SELinux policy, firewalld (no nftables in the kernel), sssd, audit, fwupd, Flatpak, GNOME. |
 
-User `ashlee`, SSH key only (`fedora-kernel/authorized_keys`, i.e. `~/.ssh/rgds_ed25519`), passwordless
-sudo, no password (set one with `sudo passwd ashlee` if you want the text login fallback to work).
+One user (`USER_NAME` in `build-rootfs.sh`), SSH key only (`fedora-kernel/authorized_keys`, i.e. `~/.ssh/rgds_ed25519`), passwordless
+sudo, no password (set one with `sudo passwd $USER` if you want the text login fallback to work).
 Host name `rgds`, time zone Asia/Jerusalem. `dnf` won't install Fedora kernels (`excludepkgs=kernel*`).
 
 ## Build
