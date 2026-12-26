@@ -473,7 +473,7 @@ class YouTube:
         if self.on or self.wanted:
             self.stop()
         else:
-            self.type()
+            self.over = True
 
     def key(self, key, held):
         if key in ("up", "down"):
@@ -497,7 +497,7 @@ class YouTube:
         if kind == "tap":
             self.touch = got[3], self.first, False
             if inside(got, *START):
-                self.back() if self.on or self.wanted else setattr(self, "over", True)
+                self.back()
             elif self.player.playing and inside(got, *PAUSE):
                 self.pause()
             elif inside(got, *FIELD) or inside(got, *FIND):
