@@ -5,11 +5,12 @@ on the same screen, so it covers Home, and nothing else shows behind it. Once a 
 no window left, Home comes back on that screen. So it doesn't matter who opened the app, how it was
 closed, or that L2/R2 moved it to the other screen.
 """
-import json, os, socket, struct, threading
+import collections, json, os, socket, struct, threading
 
 HOME = {"DSI-2": "1", "DSI-1": "2"}                             # screen: Home's workspace
 TOP, BOTTOM = HOME
 OURS = {"Home, top": TOP, "Home, menu": BOTTOM}                 # Home's windows, by title
+BUTTONS = {"F11": "start", "Home": "home"}                      # sway's bindings for them (50-rgds.conf)
 FULL = {"mpv"}                                                  # apps that lose it on the way here
 
 
@@ -48,15 +49,20 @@ def name(window):
 
 class Sway:
     def __init__(self, changed):
-        """changed() is called from another thread whenever a window opens, closes or moves."""
-        self.s, self.count = connect(), 0
+        """changed() is called from another thread whenever a window opens, closes or moves, or
+        when Start or Home is pressed, which is then in self.pressed."""
+        self.s, self.count, self.pressed = connect(), 0, collections.deque()
         events = connect()
-        ask(events, 2, '["window"]')
+        ask(events, 2, '["window", "binding"]')
 
         def listen():
             try:
                 while True:
-                    if receive(events)[1].get("change") in ("new", "close", "move", "fullscreen_mode"):
+                    news = receive(events)[1]
+                    button = BUTTONS.get(news.get("binding", {}).get("symbol"))
+                    if button:
+                        self.pressed.append(button)
+                    if button or news.get("change") in ("new", "close", "move", "fullscreen_mode"):
                         changed()
             except (OSError, ValueError):                      # sway ended, and Home with it
                 pass
@@ -118,14 +124,23 @@ class Sway:
             self.run(f"focus output {BOTTOM}")
         return {name(w) for o in outputs.values() for w in windows(o) if w["pid"] != os.getpid()}
 
-    def show(self, app):
-        """Bring an app that's already open to the front. False if it isn't open."""
-        for output in self.outputs().values():
-            for w in windows(output):
-                if w["pid"] != os.getpid() and name(w) == app:
-                    self.run(f"[con_id={w['id']}] focus")
-                    return True
-        return False
+    def show(self, *apps):
+        """Bring these apps to the front, if they're open. False if none is."""
+        found = {name(w): w["id"] for o in self.outputs().values() for w in windows(o)
+                 if w["pid"] != os.getpid()}
+        for app in apps:
+            if app in found:
+                self.run(f"[con_id={found[app]}] focus")
+        return any(app in found for app in apps)
+
+    def focused(self):
+        """True if the buttons go to Home."""
+        return any(w["focused"] for o in self.outputs().values() for w in windows(o)
+                   if w["pid"] == os.getpid())
+
+    def home(self):
+        """Home on both screens. The apps stay open."""
+        self.run(*(f"workspace {space}" for space in HOME.values()), f"focus output {BOTTOM}")
 
     def open(self, command):
         self.run(f"exec {command}")

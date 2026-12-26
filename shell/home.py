@@ -2,10 +2,12 @@
 """Home test: where things go on the two screens, in plain boxes. The Kawaii 95 look comes later.
 
 The D-pad or a tap picks a tile, and the top screen previews it. A, or a tap on the picked tile,
-opens it; closing the app brings Home back (sway.py). Home itself doesn't close with B. The Start
-menu and the theme switch are later steps. Positions are the mockup's, in real pixels.
+opens it; closing the app brings Home back (sway.py), and so does the Home button, which leaves the
+app open. Home itself doesn't close with B. The Start button, or a tap on Start, opens the Start
+menu; the theme switch joins it later. Positions are the mockup's, in real pixels.
+RGDS_HOME_TEST=1 in the environment: the Start menu says what it would do, and doesn't do it.
 """
-import os, sys, time
+import os, socket, subprocess, sys, time
 BORN = time.monotonic()
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import sdl
@@ -34,8 +36,20 @@ OPENS = {
     "Terminal": ("foot", "foot"),
     "Settings": ("rgds-settings", "foot -a rgds-settings rgds-settings"),
 }
+COMPANIONS = {"rgds-videos": ("mpv",)}                         # come back together with it
+# The Start menu: the words, the words that ask to confirm, and what it does (a message to
+# rgds-padmap, which darkens the screens at once, or a command).
+POWER = [
+    ("Sleep", "", "sleep"),
+    ("Restart", "Again to restart", "sudo -n systemctl reboot"),
+    ("Power off", "Again to power off", "sudo -n systemctl poweroff"),
+    ("Switch to nibOS", "Again for nibOS",
+     "sudo -n /usr/local/bin/nibos-bootctl try A && sudo -n systemctl reboot"),
+]
+STEADY = 0.35                                                  # a second press sooner is a bounce
 PATIENCE = 20                                                  # seconds an app gets to show up
 COLUMNS = 4
+START = 24, 695, 140, 60
 BATTERY = "/sys/class/power_supply/rk817-battery/"
 
 
@@ -94,7 +108,20 @@ def draw_top(w, sel, now, note=""):
     w.send()
 
 
-def draw_bottom(w, sel):
+def row_at(i):
+    return 47, 264 + i * 98, 454, 88
+
+
+def draw_menu(w, at, armed):
+    window(w, 24, 184, 500, 484, "Start")
+    for i, (name, confirm, _) in enumerate(POWER):
+        x, y, width, height = row_at(i)
+        w.box(x, y, width, height, SEL if i == at else BAR, RING if i == at else LINE)
+        w.box(x + 14, y + 12, 64, 64, WELL, LINE)
+        w.text(x + 98, y + 24, confirm if armed and i == at else name, GOLD if armed and i == at else INK)
+
+
+def draw_bottom(w, sel, menu=None, armed=False):
     w.fill(0, 0, 1024, 768, GROUND)
     window(w, 24, 20, 970, 632, "Menu")
     for i, (name, *_) in enumerate(TILES):
@@ -107,11 +134,13 @@ def draw_bottom(w, sel):
         w.text(x + 108, y + 180, name, INK, 32, "middle")
     w.fill(0, 680, 1024, 88, PAPER)
     w.fill(0, 680, 1024, 3, LINE)
-    w.box(24, 695, 140, 60, BAR, LINE)
+    w.box(*START, BAR if menu is None else SEL, LINE)
     w.text(94, 706, "Start", INK, 32, "middle")
     x = 1000
     for part in ("back", "(B)", "open", "(A)"):
         x -= w.text(x, 707, part, INK, 30, "right") + (12 if part in ("back", "open") else 30)
+    if menu is not None:
+        draw_menu(w, menu, armed)
     w.send()
 
 
@@ -125,6 +154,27 @@ def move(sel, way):
     return row * COLUMNS + column
 
 
+def inside(got, x, y, width, height):
+    return x <= got[2] < x + width and y <= got[3] < y + height
+
+
+def do(action):
+    """Do what a Start menu row says. Returns what to tell the user."""
+    if os.environ.get("RGDS_HOME_TEST"):
+        print("would do:", action, flush=True)
+        return "Test: " + action.split()[-1]
+    try:
+        if action == "sleep":
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+                s.sendto(b"sleep", "/run/rgds-padmap.sock")
+            return ""
+        done = subprocess.run(["sh", "-c", action], stdin=subprocess.DEVNULL, timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired) as err:
+        print("start menu:", err, flush=True)
+        done = False
+    return "One moment..." if done else "That didn't work."
+
+
 def main():
     sdl.start("rgds-home")
     (tx, ty), (bx, by) = sorted(sdl.screens(), key=lambda at: at[1])[:2]
@@ -132,15 +182,22 @@ def main():
     sdl.S.SDL_RaiseWindow(bottom.win)
     sel, now, note = 0, status(), ""
     waiting, until = None, 0                                    # the app being opened, and its deadline
+    menu, armed = None, 0                                       # the Start menu's row, and since when
+    apps = set()                                                # the apps now open
 
     def draw():
-        draw_bottom(bottom, sel)
-        draw_top(top, sel, now, note)
+        draw_bottom(bottom, sel, menu, armed)
+        draw_top(top, sel, now, words())
+
+    def words():
+        app = OPENS.get(TILES[sel][0], (None,))[0]
+        return note or ("Open now. Press A to go back to it." if app in apps else "")
 
     draw()
     print(f"ready in {time.monotonic() - BORN:.2f} s, {top.w}x{top.h} and {bottom.w}x{bottom.h}", flush=True)
     sway = Sway(sdl.wake)
-    sway.settle(quietly=True)
+    apps = sway.settle(quietly=True)
+    draw()
     while True:
         rest = 10 - time.time() % 10                            # wakes every 10 s for the status
         got = sdl.event(1000 * (min(rest, max(0, until - time.monotonic())) if waiting else rest))
@@ -150,13 +207,48 @@ def main():
         if got is None:
             if status() != now:
                 now = status()
-                draw_top(top, sel, now, note)
+                draw_top(top, sel, now, words())
             continue
         if got[0] == "quit":
             return
-        if got[0] == "woken":                                   # a window opened, closed or moved
-            if waiting in sway.settle():
+        if got[0] == "woken":                                   # a window opened, closed or moved,
+            apps = sway.settle()                                # or Start or Home was pressed
+            if waiting in apps:
                 waiting, note = None, ""
+            while sway.pressed:
+                if sway.pressed.popleft() == "home":
+                    menu, armed = None, 0
+                    sway.home()
+                elif sway.focused():
+                    menu, armed = (0 if menu is None else None), 0
+                else:
+                    sway.run("fullscreen toggle")
+            draw()
+            continue
+        if got[0] == "tap" and got[1] == bottom.id and inside(got, *START):
+            menu, armed = (0 if menu is None else None), 0
+            draw()
+            continue
+        if menu is not None and got[0] in ("key", "tap"):
+            go = got[0] == "key" and got[1] == "a" and not got[2]
+            if got[0] == "tap":
+                hit = [i for i in range(len(POWER)) if got[1] == bottom.id and inside(got, *row_at(i))]
+                if hit:
+                    go, armed, menu = True, armed if hit[0] == menu else 0, hit[0]
+                elif not inside(got, 24, 184, 500, 484):
+                    menu, armed = None, 0
+            elif got[1] in ("up", "down"):
+                menu, armed = min(len(POWER) - 1, max(0, menu + (1 if got[1] == "down" else -1))), 0
+            elif got[1] == "b":
+                menu, armed = None, 0
+            if go:
+                _, confirm, action = POWER[menu]
+                if confirm and not armed:
+                    armed = time.monotonic()
+                elif not confirm or time.monotonic() - armed > STEADY:
+                    menu, armed = None, 0
+                    draw()
+                    note = do(action)
             draw()
             continue
         pick, go = sel, False
@@ -166,8 +258,7 @@ def main():
             go = True
         elif got[0] == "tap" and got[1] == bottom.id:
             for i in range(len(TILES)):
-                x, y, width, height = tile_at(i)
-                if x <= got[2] < x + width and y <= got[3] < y + height:
+                if inside(got, *tile_at(i)):
                     pick, go = i, i == sel
         elif got[0] == "window" and got[2] in (3, 5, 6):         # shown again, or resized
             draw()
@@ -182,7 +273,7 @@ def main():
                 note = "Not yet: the server comes first."
             else:
                 app, command = OPENS[name]
-                if not sway.show(app):
+                if not sway.show(app, *(COMPANIONS.get(app, ()) if app in apps else ())):
                     waiting, until, note = app, time.monotonic() + PATIENCE, f"Opening {name}..."
                     sway.open(command)
             draw()

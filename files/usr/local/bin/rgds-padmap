@@ -25,8 +25,8 @@ MAP = {                                   # gamepad button -> list of keys press
     e.BTN_TR2:        [K.KEY_LEFTMETA, K.KEY_LEFTSHIFT, K.KEY_DOWN],  # R2: move app to bottom screen
     e.BTN_THUMBL:     [K.BTN_RIGHT],      # stick press: right click
     # Select is not in MAP: it shows or hides the on-screen keyboard (see toggle_osk)
-    e.BTN_START:      [K.KEY_LEFTMETA, K.KEY_F11],  # Start: toggle fullscreen
-    e.KEY_HOME:       [K.KEY_LEFTMETA, K.KEY_SPACE],  # Home: the app menu
+    e.BTN_START:      [K.KEY_LEFTMETA, K.KEY_F11],  # Start: fullscreen, or the Start menu on Home
+    e.KEY_HOME:       [K.KEY_LEFTMETA, K.KEY_HOME],   # Home: back to Home, leaving the app open
 }
 CENTER, DEAD, SPEED = 519, 60, 14         # stick: ADC centre, dead zone, max pixels per tick
 REPEAT_DELAY, REPEAT_RATE = 0.40, 0.06    # D-pad auto-repeat (seconds)

@@ -9,7 +9,7 @@ nibOS on slot A is untouched and stays the fallback (hold A at power-on).
 | | |
 |---|---|
 | Session | greetd logs `ashlee` straight into sway. No bars or borders; each app fills its screen. Top (DSI-2) is for content: video, web. Bottom (DSI-1, touch) is for the terminal and menus. |
-| Buttons | `rgds-padmap`, as before: D-pad arrows, A Enter/click, B Esc, X Space, L1/R1 Tab, stick pointer. **Y / Home** open or close the app menu (fuzzel), **hold B** (0.7 s) closes the app (a tap is Esc), **L2 / R2** move an app to the top / bottom screen, **Start** fullscreen, **Select** shows or hides the on-screen keyboard (wvkbd, built from source). The volume keys step by 5% and show a bar on the bottom screen (wob). |
+| Buttons | `rgds-padmap`, as before: D-pad arrows, A Enter/click, B Esc, X Space, L1/R1 Tab, stick pointer. **Y** opens or closes the app menu (fuzzel), **Home** goes back to the custom Home (`shell/`) and leaves the app open (the app menu while Home isn't running), **hold B** (0.7 s) closes the app (a tap is Esc), **L2 / R2** move an app to the top / bottom screen, **Start** fullscreen (on Home: the Start menu), **Select** shows or hides the on-screen keyboard (wvkbd, built from source). The volume keys step by 5% and show a bar on the bottom screen (wob). |
 | Status line | Bottom screen: Tailscale, Wi-Fi, battery, clock (`rgds-status`). |
 | Server | `Server` tile: `mosh` into the server's `tmux` session over Tailscale (falls back to `ssh`). The server's Tailscale name is asked for once, then kept in `~/.config/rgds/server`. The server needs `mosh` installed. |
 | Tailscale | `Tailscale login` tile: `tailscale up --qr --ssh`. Scan the QR code with your phone, once. Runs with `--netfilter-mode=off` because the kernel has no nftables. |
