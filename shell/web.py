@@ -15,6 +15,7 @@ from keyboard import Keyboard, field
 from look import *
 
 ROWS, TALL, FIRST = 4, 112, 187
+BAR, ARROW = (909, FIRST, 60, ROWS * TALL - 14), 64           # the scrollbar, and the arrows at its ends
 FIELD, MENU = (49, 101, 736, 72), (799, 101, 170, 72)
 CHOICES = os.environ.get("RGDS_WEB_CHOICES") or os.path.join(os.path.dirname(CHOICE), "web.json")
 SEARCH = "https://html.duckduckgo.com/html/?q="                # works without scripts
@@ -119,7 +120,7 @@ class Web:
     def __init__(self, top, bottom):
         self.top, self.bottom, self.now, self.over = top, bottom, status(), False
         self.choices, self.page, self.keys, self.filling = Choices(), Page(), None, None
-        self.at, self.first, self.touch, self.menu = 0, 0, None, None
+        self.at, self.first, self.touch, self.menu, self.held = 0, 0, None, None, None
         self.note, self.wrong = "", False
         self.list()
         self.grab()
@@ -185,10 +186,12 @@ class Web:
                 self.busy, self.links, self.on = False, [], -1
                 self.can_go_back = got.get("back", self.can_go_back)
             if "look" in got:
-                look = got["look"]
+                look, was = got["look"], (self.links, self.on, self.part)
                 self.links = [(clean(words), typed) for words, typed in look["links"]]
                 self.title, self.part, self.on = clean(look["title"]), look["part"], look["on"]
-                if self.on >= 0:
+                if self.part != was[2] and self.on < 0:
+                    self.first = 0                             # other links: from the first one
+                elif self.on >= 0 and (self.links, self.on) != was[:2]:
                     self.first = max(self.on - ROWS + 1, min(self.on, self.first))
                 self.first = max(0, min(len(self.links) - ROWS, self.first))
             if "typing" in got and not self.keys:
@@ -346,7 +349,7 @@ class Web:
                 if self.at >= 0:
                     self.first = max(self.at - ROWS + 1, min(self.at, self.first))
         elif key in ("tab", "backtab") and self.address:
-            self.page.tell("by", .85 if key == "tab" else -.85)
+            self.page.tell("by", .7 if key == "tab" else -.7)       # the last third stays in view
         elif held:
             return
         elif key == "a":
@@ -363,10 +366,35 @@ class Web:
         elif key == "y":
             self.type()
 
+    def thumb(self):
+        """The scrollbar's handle: where it is and how tall, or None when every row is in view."""
+        rows, room = len(self.rows), BAR[3] - 2 * ARROW
+        if rows <= ROWS:
+            return None
+        tall = max(56, room * ROWS // rows)
+        return BAR[1] + ARROW + (room - tall) * self.first // (rows - ROWS), tall
+
+    def scroll_to(self, first):
+        was, self.first = self.first, max(0, min(len(self.rows) - ROWS, first))
+        return self.first != was
+
+    def slide(self, y):
+        """The handle follows the finger."""
+        if not self.thumb():
+            return False
+        tall = self.thumb()[1]
+        part = (y - self.held - BAR[1] - ARROW) / (BAR[3] - 2 * ARROW - tall)
+        return self.scroll_to(round(part * (len(self.rows) - ROWS)))
+
     def finger(self, got):
         kind = got[0]
+        if self.held is not None and kind != "tap":
+            if kind == "drag":
+                return self.slide(got[3])
+            self.held = None
+            return False
         if kind == "tap":
-            self.touch = None
+            self.touch = self.held = None
             if inside(got, *START):
                 if self.menu is not None:
                     self.menu = None
@@ -380,6 +408,12 @@ class Web:
                     self.choose(self.menu)
             elif inside(got, *FIELD):
                 self.type()
+            elif self.thumb() and inside(got, *BAR):
+                (at, tall), y = self.thumb(), got[3]
+                if y < BAR[1] + ARROW or y >= BAR[1] + BAR[3] - ARROW:
+                    return self.scroll_to(self.first + (ROWS if y > at else -ROWS))
+                self.held = y - at if at <= y < at + tall else tall // 2
+                return self.slide(y)
             elif inside(got, *MENU):
                 if self.address:
                     self.menu = 0
@@ -485,11 +519,21 @@ class Web:
         if not rows:
             for i, line in enumerate(w.lines(note or "No favourites yet.", 32, 870, 3)):
                 w.text(71, 220 + 44 * i, line, GOLD if self.wrong else SOFT, 32)
+        wide = 848 if self.thumb() else 920
         for i, row in enumerate(rows):
             y, at = FIRST + i * TALL, self.first + i
             on = at == (self.on if self.address else self.at)
-            button(w, 49, y, 920, 98, on, WELL if self.address and row[1] else PAPER)
-            self.words(w, 73, y + 13, 872, row[0])
+            button(w, 49, y, wide, 98, on, WELL if self.address and row[1] else PAPER)
+            self.words(w, 73, y + 13, wide - 48, row[0])
+        if self.thumb():
+            x, top, across, high = BAR
+            at, tall = self.thumb()
+            well(w, x, top, across, high)
+            button(w, x, at, across, tall)
+            for y, way, more in (top, 1, self.first), (top + high - ARROW, -1, self.first < len(self.rows) - ROWS):
+                button(w, x, y, across, ARROW)
+                for i in range(4):                             # an arrow, in big pixels
+                    w.fill(x + across // 2 - 4 * (i + 1), y + ARROW // 2 + way * (4 * i - 6) - 2, 8 * (i + 1), 4, INK if more else SOFT)
         if self.address:
             hints = ("(A)", "open"), ("(X)", "menu"), ("(L) (R)", "scroll"), ("(B)", "back")
         else:
