@@ -122,7 +122,9 @@ Also from others:
   ([LICENSES/alsa-ucm-conf.txt](LICENSES/alsa-ucm-conf.txt)).
 - The fonts in `files/usr/share/fonts/rgds`: SIL Open Font License, texts next to them.
 
-The icons, stickers and wallpaper in the screenshots belong to their artists and aren't under the GPL.
+The art in the screenshots belongs to its artists and isn't under the GPL. The icons and the wallpaper
+are from [Retro Girly](https://www.etsy.com/uk/listing/4599571159/retro-girly-desktop-icons-150-png),
+the stickers from [PIXEL ICONS](https://www.etsy.com/uk/listing/4445796244/pixel-icon-set-cute-kawaii-pixel-art).
 
 Not included, because they can't be shared as files: the icon, sticker and wallpaper art, and the
 amp maker's tuning. The shell works without the pictures.
