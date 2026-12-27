@@ -184,4 +184,4 @@ def field(w, x, y, width, height, text, at, size=40):
     for i in range((height - 32) // tall):
         w.text(x + 24, y + 16 + i * tall, text[(first + i) * across:(first + i + 1) * across], INK, size, mono=True)
     shown = text[line * across:(line + 1) * across]
-    w.fill(x + 22 + w.wide(shown[:column], size, shown), y + 16 + (line - first) * tall, 4, size + 6, RING)
+    w.fill(x + 22 + w.caret(shown, column, size), y + 16 + (line - first) * tall, 4, size + 6, RING)

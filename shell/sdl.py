@@ -5,7 +5,7 @@ On Wayland, SDL can only show such a picture through the graphics driver (Mesa),
 50 MB. So SDL makes the windows and reads the buttons, and Screen hands sway the picture in shared
 memory, as foot and other light programs do.
 """
-import ctypes as c, functools, mmap, os
+import ctypes as c, functools, mmap, os, unicodedata
 
 S = c.CDLL("libSDL2-2.0.so.0")
 T = c.CDLL("libSDL2_ttf-2.0.so.0")
@@ -175,6 +175,69 @@ def picture(name, width):
     return s, memory
 
 
+MIRROR = str.maketrans("()[]{}<>«»", ")(][}{><»«")
+
+
+@functools.lru_cache(512)
+def order(text):
+    """How a line with Hebrew in it is laid out: [(character's place in the text, goes right to left)],
+    from the left. SDL_ttf draws the letters as they come. This is Unicode's way, without the parts
+    for signs that nobody types."""
+    kinds = [unicodedata.bidirectional(x) for x in text]
+    kinds = ["R" if k == "AL" else k for k in kinds]
+    base = next((k for k in kinds if k in "LR" and k), "L")
+    for i in range(1, len(kinds) - 1):                         # 1,000 and 12:30 are one number
+        if kinds[i] in ("ES", "CS") and kinds[i - 1] == kinds[i + 1] == "EN":
+            kinds[i] = "EN"
+    for i, k in enumerate(kinds):                              # 50% too, and -5
+        if k == "ET" and "EN" in kinds[max(0, i - 1):i + 2]:
+            kinds[i] = "EN"
+    last = base
+    for i, k in enumerate(kinds):                              # a number among Latin letters is one of them
+        if k in ("L", "R"):
+            last = k
+        elif k == "EN" and last == "L":
+            kinds[i] = "L"
+    i = 0
+    while i < len(kinds):                                      # spaces and signs go with what's around them
+        if kinds[i] in ("L", "R", "EN"):
+            i += 1
+            continue
+        end = i
+        while end < len(kinds) and kinds[end] not in ("L", "R", "EN"):
+            end += 1
+        side = lambda at: base if not 0 <= at < len(kinds) else "R" if kinds[at] == "EN" else kinds[at]
+        kinds[i:end] = [side(i - 1) if side(i - 1) == side(end) else base] * (end - i)
+        i = end
+    levels = [{"L": 0, "R": 1, "EN": 2}[k] if base == "L" else {"L": 2, "R": 1, "EN": 2}[k] for k in kinds]
+    places = list(range(len(text)))
+    for level in (2, 1):
+        i = 0
+        while i < len(places):
+            end = i
+            while end < len(places) and levels[places[end]] >= level:
+                end += 1
+            places[i:end] = places[i:end][::-1]
+            i = max(end, i + 1)
+    return [(p, levels[p] == 1) for p in places]
+
+
+def hebrew(text):
+    return any("\u0590" <= x <= "\u08ff" for x in text)
+
+
+def laid_out(text):
+    """The line as it's drawn, from the left."""
+    if not hebrew(text):
+        return text
+    return "".join(text[p].translate(MIRROR) if back else text[p] for p, back in order(text))
+
+
+def right_to_left(text):
+    """Whether a line starts at the right."""
+    return next((unicodedata.bidirectional(x) != "L" for x in text if unicodedata.bidirectional(x) in ("L", "R", "AL")), False)
+
+
 class Window:
     inks = {}
 
@@ -233,7 +296,7 @@ class Window:
         if not words:
             return 0
         font = self.pick(words, size, mono, face)
-        t = T.TTF_RenderUTF8_Blended(font, words.encode(), Color(*rgb(color), 255))
+        t = T.TTF_RenderUTF8_Blended(font, laid_out(words).encode(), Color(*rgb(color), 255))
         check(t, "text")
         w = t.contents.w
         x -= {"left": 0, "middle": w // 2, "right": w}[align]
@@ -262,6 +325,15 @@ class Window:
         width = c.c_int()
         T.TTF_MeasureUTF8(self.pick(whole, size, mono and not face, face), words.encode(), 1 << 20, c.byref(width), None)
         return width.value
+
+    def caret(self, line, column, size, mono=True, face=None):
+        """How far from the line's left end the cursor goes, before this character."""
+        if not hebrew(line) or not line:
+            return self.wide(line[:column], size, line, mono, face)
+        at, places = max(0, column - 1), order(line)
+        i = next(i for i, (p, _) in enumerate(places) if p == at)
+        after = places[i][1] == (column == 0)                  # which side of that letter
+        return self.wide(laid_out(line)[:i + after], size, line, mono, face)
 
     def fit(self, words, size, width):
         """The words, cut to fit in width."""

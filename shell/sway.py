@@ -11,9 +11,9 @@ HOME = {"DSI-2": "1", "DSI-1": "2"}                             # screen: Home's
 TOP, BOTTOM = HOME
 OURS = {"Home, top": TOP, "Home, menu": BOTTOM}                 # Home's windows, by title
 BUTTONS = {"F11": "start", "Home": "home"}                      # sway's bindings for them (50-rgds.conf)
-FULL = {"mpv", "notes", "youtube"}                                                  # apps that lose it on the way here
+FULL = {"mpv", "notes", "youtube", "web"}                                                  # apps that lose it on the way here
 
-OWN = {"notes", "youtube"}                                       # the shell's own programs
+OWN = {"notes", "youtube", "web"}                                       # the shell's own programs
 
 
 def connect():

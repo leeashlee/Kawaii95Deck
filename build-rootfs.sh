@@ -71,7 +71,7 @@ if [ -d /src/cyberdeck/shell/icons ]; then                 # the art isn't in gi
 else
     echo "No shell/icons: the shell will show empty boxes for them."
 fi
-for f in home notes youtube; do chmod 0755 "$R/usr/local/lib/rgds-shell/$f.py"; done
+for f in home notes youtube web page; do chmod 0755 "$R/usr/local/lib/rgds-shell/$f.py"; done
 for f in "$R"/usr/local/lib/rgds-shell/*.py; do          # ready-made bytecode: it starts sooner
     chroot "$R" python3 -m py_compile "${f#"$R"}"
 done

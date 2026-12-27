@@ -18,7 +18,7 @@ from sway import Sway
 
 TILES = [
     ("Notes", "Your encrypted notes.", "4 presses open them."),
-    ("Web", "Pages open up here, on the top screen.", "Needs Wi-Fi."),
+    ("Web", "The page up here, its links below.", "Needs Wi-Fi."),
     ("YouTube", "Search below, watch up here.", "Plays up to 720p."),
     ("Videos", "Files saved in /data/Videos.", "Works offline."),
     ("Jellyfin", "Your library, with TubeArchivist in it.", "Waits for the server."),
@@ -27,17 +27,17 @@ TILES = [
     ("Settings", "Sound, brightness, Wi-Fi, battery.", ""),
 ]
 HERE = os.path.dirname(os.path.realpath(__file__))
-TESTING = " ".join(f"{k}={v}" for k, v in os.environ.items() if k.startswith(("RGDS_NOTES_", "RGDS_YOUTUBE_")))
+TESTING = " ".join(f"{k}={v}" for k, v in os.environ.items() if k.startswith(("RGDS_NOTES_", "RGDS_YOUTUBE_", "RGDS_WEB_")))
 # What a tile opens: the app's name in sway, and the command. Videos runs in the terminal until it
 # gets its own screens. Settings is part of Home.
 OPENS = {
     "Notes": ("notes", f"env {TESTING} {HERE}/notes.py"),
-    "Web": ("dillo", "dillo"),
+    "Web": ("web", f"env {TESTING} {HERE}/web.py"),
     "YouTube": ("youtube", f"env {TESTING} {HERE}/youtube.py"),
     "Videos": ("rgds-videos", "foot -a rgds-videos -f DotGothic16:pixelsize=24 rgds-videos"),
     "Terminal": ("foot", "foot"),
 }
-COMPANIONS = {"rgds-videos": ("mpv",), "youtube": ("youtube-video",)}                         # come back together with it
+COMPANIONS = {"rgds-videos": ("mpv",), "youtube": ("youtube-video",), "web": ("rgds.page",)}                         # come back together with it
 # The Start menu: the words, the words that ask to confirm, and what it does (a message to
 # rgds-padmap, which darkens the screens at once, or a command).
 POWER = [

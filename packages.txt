@@ -75,3 +75,7 @@ ffmpeg
 age
 micro
 dillo
+# The shell's browser (shell/web.py and page.py): WebKit, and Python's way to it.
+webkitgtk6.0
+python3-gobject
+gobject-introspection

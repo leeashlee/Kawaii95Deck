@@ -562,7 +562,7 @@ class Notes:
         if len(rows) < 11:                                      # it would cover a longer note
             sticker(w, 860, 602, "bunny", 128)
         words = rows[row][1]
-        w.fill(62 + w.wide(words[:self.keys.at - rows[row][0]], SIZE, words), 152 + (row - self.from_row) * TALL, 4, 40, RING)
+        w.fill(62 + w.caret(words, self.keys.at - rows[row][0], SIZE), 152 + (row - self.from_row) * TALL, 4, 40, RING)
         hint(w, 64, 690, "(L1) (R1) letters   (L2) (R2) lines", SOFT)
         if len(rows) > LINES:
             w.text(954, 690, f"line {row + 1} of {len(rows)}", SOFT, 26, "right")

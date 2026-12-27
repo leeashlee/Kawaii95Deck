@@ -9,7 +9,7 @@ shell=/usr/local/lib/rgds-shell
 case "$1" in
     Notes) exec "$shell/notes.py" ;;
     YouTube) exec "$shell/youtube.py" ;;
-    Web) exec dillo ;;
+    Web) exec "$shell/web.py" ;;
     Videos) exec foot -a rgds-videos -f DotGothic16:pixelsize=24 rgds-videos ;;
     Settings) exec foot rgds-settings ;;
     Wi-Fi) exec foot nmtui-connect ;;

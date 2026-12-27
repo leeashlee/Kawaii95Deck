@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Web
-Comment=Dillo: light, no JavaScript
-Exec=rgds-open Web
+Name=Dillo
+Comment=The light browser: no scripts, no Hebrew
+Exec=dillo
 Terminal=false

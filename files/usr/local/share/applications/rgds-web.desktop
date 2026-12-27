@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Web
+Comment=Pages above, their links below
+Exec=rgds-open Web
+Terminal=false
