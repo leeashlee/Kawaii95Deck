@@ -2,6 +2,18 @@
 
 A cyberdeck for the Anbernic RG DS+: Fedora minimal + sway, with its own two-screen shell.
 
+## Screenshots
+
+Both screens, the top one above the bottom one.
+
+| Moon | Dawn | Retro Girly |
+|---|---|---|
+| <img src="docs/screenshots/home-moon.png" alt="Home in the dark Moon theme: clock and Notes above, eight app tiles below" width="260"> | <img src="docs/screenshots/home-dawn.png" alt="Home in the cream Dawn theme" width="260"> | <img src="docs/screenshots/home-girly.png" alt="Home in the pink Retro Girly theme" width="260"> |
+
+| Settings | Notes | YouTube |
+|---|---|---|
+| <img src="docs/screenshots/settings.png" alt="Settings: volume and brightness bars" width="260"> | <img src="docs/screenshots/notes.png" alt="Writing a note with the on-screen keyboard" width="260"> | <img src="docs/screenshots/youtube.png" alt="Searching YouTube with the on-screen keyboard" width="260"> |
+
 A light Fedora 45 root for nibOS's slot B (`nibos-root-b`, p4), instead of Fedora + Phosh.
 Same kernel, Falcon FIT and boot path as the Phosh build, so only the root partition changes.
 nibOS on slot A is untouched and stays the fallback (hold A at power-on).
@@ -109,6 +121,8 @@ Also from others:
   [alsa-ucm-conf](https://github.com/alsa-project/alsa-ucm-conf), with one line added
   ([LICENSES/alsa-ucm-conf.txt](LICENSES/alsa-ucm-conf.txt)).
 - The fonts in `files/usr/share/fonts/rgds`: SIL Open Font License, texts next to them.
+
+The icons, stickers and wallpaper in the screenshots belong to their artists and aren't under the GPL.
 
 Not included, because they can't be shared as files: the icon, sticker and wallpaper art, and the
 amp maker's tuning. The shell works without the pictures.
