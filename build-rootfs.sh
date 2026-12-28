@@ -90,6 +90,7 @@ LABEL=fedora-root  /      ext4   defaults,noatime  0 1
 LABEL=NIBOS-DATA   /data  exfat  defaults,nofail,noatime,uid=1000,gid=1000,umask=022,x-systemd.device-timeout=5s  0 0
 EOF
 mkdir -p "$R/data"
+install -d -m 0755 "$R/var/lib/rgds"                      # the encrypted folder's place (shell/safe.py)
 # The kernel is nibos's, not Fedora's: keep dnf from installing one.
 mkdir -p "$R/etc/dnf"
 printf '[main]\nexcludepkgs=kernel*\ninstall_weak_deps=False\n' > "$R/etc/dnf/dnf.conf"
@@ -104,7 +105,7 @@ install -d -m 0700 -o 1000 -g 1000 "$R/home/$USER_NAME/.ssh"
 install -m 0600 -o 1000 -g 1000 /src/fedora-kernel/authorized_keys "$R/home/$USER_NAME/.ssh/authorized_keys"
 
 say "Services"
-chroot "$R" systemctl -q enable greetd rgds-lock-notes rgds-lock-screen NetworkManager sshd tailscaled systemd-resolved \
+chroot "$R" systemctl -q enable greetd rgds-lock-notes rgds-lock-screen NetworkManager sshd rgds-tailscale systemd-resolved \
     rgds-padmap rgds-wifi-import rgds-boot-good
 chroot "$R" systemctl -q set-default graphical.target
 chroot "$R" systemctl --global -q enable rgds-speakers-keepalive rgds-audio-switch
@@ -123,7 +124,7 @@ rpm --root "$R" -qa | wc -l | sed 's/$/ packages/'
 
 say "Image"
 rm -f "$IMG"
-mkfs.ext4 -q -L fedora-root -d "$R" "$IMG" "$SIZE"
+mkfs.ext4 -q -O encrypt -L fedora-root -d "$R" "$IMG" "$SIZE"
 e2fsck -fn "$IMG" >/dev/null
 zstd -q -T0 -10 -f "$IMG" -o /out/cyberdeck-root.ext4.zst
 (cd /out && sha256sum cyberdeck-root.ext4.zst > SHA256SUMS)

@@ -20,6 +20,7 @@ THEMES = {
                      "#ea9a97 #c4a7e7 #232136 #ea9a97 #5a5575 #312e4a #3e8fb0 #a8625f"),
 }
 CHOICE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "rgds", "theme")
+FRONT = "/var/lib/rgds/front/.config/rgds/theme"               # what the lock screen sees after a restart (safe.py)
 seen = None                                                    # which version of the file is in use
 theme = ""
 
@@ -49,10 +50,11 @@ def next_theme():
     names = list(THEMES)
     use(names[(names.index(theme) + 1) % len(names)])
     try:
-        os.makedirs(os.path.dirname(CHOICE), exist_ok=True)
-        with open(CHOICE + ".new", "w") as f:
-            f.write(theme + "\n")
-        os.replace(CHOICE + ".new", CHOICE)                     # whole, or not at all
+        for path in (CHOICE, FRONT) if os.path.isdir("/var/lib/rgds/front") else (CHOICE,):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + ".new", "w") as f:
+                f.write(theme + "\n")
+            os.replace(path + ".new", path)                     # whole, or not at all
     except OSError as err:
         print("theme:", err, flush=True)
         return "The theme couldn't be saved."

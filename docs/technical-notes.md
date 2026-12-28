@@ -25,7 +25,28 @@ see the [README](../README.md).
   wrong combos in a row bring the passphrase back.
 - `~/.config/rgds/lock.json` has the combo, encrypted with the passphrase. While the handheld is on, a hash
   of the combo is in RAM. It's separate from Notes' passphrase and combo.
+- Home starts once the first passphrase has opened the user's files, because it reads its settings there.
 - The volume and brightness keys work while it's locked.
+
+## Encryption
+
+- ext4 encrypts one folder, `/var/lib/rgds/safe` (fscrypt, AES-256). It has the user's home and
+  `/var/lib/tailscale`. The code is `shell/safe.py`, which the lock screen runs through `rgds-root`.
+- The key is random. It's in `/var/lib/rgds/safe.json` twice, encrypted with the passphrase and with the
+  recovery code (scrypt, 64 MB a guess). The hash of `sudo`'s password costs as much to guess.
+- The whole system isn't encrypted, because then something would have to ask for the passphrase before it
+  starts: nibOS's kernel starts without an initramfs, straight from the partition.
+- Before the passphrase, the user has the home that came with the image. sway, PipeWire and SSH start there.
+  Opening the safe mounts the real home and the Tailscale login over them, then starts `tailscaled` and Home.
+  sway itself stays in the old folder, so it starts apps with `env -C ~`.
+- The first home stays mounted at `/var/lib/rgds/front`. The SSH keys that may log in are copied there each
+  time the safe opens, and the theme when it changes, so both are right after a restart.
+- The key stays in the kernel's memory until the handheld turns off, also during sleep.
+- It needs `CONFIG_FS_ENCRYPTION` (`kernel/encryption.config`), which nibOS's kernel leaves out, and the
+  `encrypt` feature on the root file system, which older kernels here mount all the same.
+- Without them, the lock screen makes `/var/lib/rgds/plain` at the first start and nothing is encrypted. That
+  stays so with a newer kernel: files written in the open can't be taken back, so encryption starts with a
+  fresh install.
 
 ## sudo
 
@@ -34,7 +55,7 @@ see the [README](../README.md).
   when you next change its passphrase.
 - `rgds-root` is the one program `sudo` runs without asking (`sudoers.d/10-rgds`). Settings, the Start menu
   and the Tailscale login use it. It takes a fixed list of requests: restart, power off, switch to nibOS,
-  battery protect, Wi-Fi, Tailscale and the password (which needs the old one). To let the shell do
+  battery protect, Wi-Fi, Tailscale, the password and the encrypted files (which need the passphrase). To let the shell do
   something new as root, add it there.
 - Until a password is set, any program of the user's can set the first one.
 - SSH takes keys only (`sshd_config.d/10-rgds.conf`), so the password isn't a way in from the network.

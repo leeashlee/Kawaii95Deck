@@ -31,7 +31,8 @@ nibOS stays on the first one, so you can always go back to it.
 - **Settings**: sound, brightness, Wi-Fi, Tailscale, battery and power.
 
 A **lock screen** covers it all after a restart and after sleep. A passphrase opens it after a
-restart, a quick four-button combo after sleep.
+restart, a quick four-button combo after sleep. The passphrase also opens your **encrypted files**: your home
+folder and the Tailscale login.
 
 There are three themes: Dawn, Retro Girly and Moon. Change them from the Start menu.
 
@@ -58,8 +59,12 @@ Home's own apps change a few of these.
 
 - **A forgotten Notes passphrase can't be recovered.** To back your notes up, copy the whole `notes`
   folder from the card, hidden files included.
-- **The lock screen doesn't protect the card itself.** Nothing on it is encrypted except your notes, so
-  someone who takes the card out can read the rest.
+- **What's encrypted:** your home folder (SSH keys, settings, your server's name), the Tailscale login and
+  your notes. Someone who takes the card out can't read those without your passphrase or recovery code.
+- **What isn't:** the system itself, saved Wi-Fi passwords, logs, the names of your notes, and the rest of
+  `/data`, such as videos. nibOS uses that space too.
+- Someone who has the card for a while could change the system on it to catch your passphrase. If it was
+  out of your hands, install again before you type it.
 - It locks when it sleeps. Left on and awake, it stays open.
 - `sudo` asks for the lock screen's passphrase. Settings, the Start menu and the Tailscale login work
   without it.
@@ -114,12 +119,24 @@ kawaii95/
 You do this once. Run it **in the Arch Linux ARM build machine**, from `kawaii95/nibos` (OrbStack
 machines see your Mac's folders at the same paths).
 
+First add what the encryption needs to nibOS's settings for the board, once:
+
+```bash
+cat ../cyberdeck/kernel/encryption.config >> boards/rg-ds-plus/kernel/rg-ds-plus.config
+```
+
 Build the kernel and nibOS's tools (this is the slow part):
 
 ```bash
 bash kernel/build.sh
 bash uboot/build.sh
 (cd hw && PKGDEST="$PWD/out" BUILDDIR="$HOME/makepkg-build" makepkg -f --nodeps)
+```
+
+Check that the setting made it in. This must print `CONFIG_FS_ENCRYPTION=y`:
+
+```bash
+grep CONFIG_FS_ENCRYPTION= kernel/out/config
 ```
 
 Pack the kernel to start from the second slot. nibOS's own kernel file won't do, because it starts a
@@ -218,9 +235,16 @@ sudo reboot
 
 ### 6. First start
 
-The lock screen asks you to choose a passphrase and a four-button combo, and then Home opens. Change them
-later with **Change lock** in the Y menu. The passphrase is also what `sudo` asks for. Wi-Fi networks saved in nibOS are added by themselves; you
-can add others in Settings → Network. The address for SSH is there too:
+The lock screen asks you to choose a passphrase and a four-button combo. The passphrase is also what `sudo`
+asks for. Change them later with **Change lock** in the Y menu.
+
+It then shows your **recovery code**, once, before Home opens. Write it down and keep it away from the handheld: if you forget
+the passphrase, it's the only other way to your files. If it says that the kernel can't encrypt your files
+instead, everything works, but they aren't encrypted. To change that, build the kernel as in step 2 and
+install again.
+
+Wi-Fi networks saved in nibOS are added by themselves; you can add others in Settings → Network. The
+address for SSH is there too:
 
 ```bash
 ssh your-user-name@the-address
@@ -237,8 +261,15 @@ You can delete the two files you copied from `/data`.
   and restart.
 - **The lock screen can't start:** log in over SSH from your computer and run `journalctl -t sway` to see
   why. If you never got to choose a passphrase, `sudo -n rgds-root password` gives `sudo` its password.
-- **You forgot the passphrase:** start nibOS (hold **A** while powering on) and run this there, with your
-  own user name. The next start asks you to choose a new one:
+- **Over SSH your home folder looks empty, and Tailscale is off:** that's how it is after a restart, until the
+  passphrase is typed on the handheld. `sudo -n rgds-root files open` opens your files from SSH instead; log
+  in again to see them.
+- **You lost the recovery code:** `sudo -n rgds-root files new-code` in the terminal makes a new one.
+- **You forgot the passphrase:** type the recovery code in its place, and choose a new passphrase. Without
+  either, your files are lost: install again.
+
+  If your files aren't encrypted, there's no code. Start nibOS (hold **A** while powering on) and run this
+  there, with your own user name. The next start asks you to choose a new passphrase:
 
   ```bash
   name=your-user-name
