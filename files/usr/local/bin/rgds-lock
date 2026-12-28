@@ -1,0 +1,45 @@
+#!/bin/sh
+# The lock screen (/usr/local/lib/rgds-shell/lock.py).
+#
+#   rgds-lock           at login, from the sway config: lock, then start Home behind it. If the lock
+#                       crashes the screens stay locked, and it's started again.
+#   rgds-lock now       lock at once, and wait until it's done (rgds-lock-screen.service)
+#   rgds-lock change    choose a new passphrase and combo (in the Y menu)
+#
+# Until the first lock is up, sway is in a mode without any shortcuts, and Home hasn't started: if the
+# lock can't start, there's no way past it. SSH still works then: journalctl -t sway says why.
+case "$1" in
+now)
+    pkill --signal USR1 -x lock.py || { echo "the lock screen isn't running"; exit 1; }
+    for _ in $(seq 50); do
+        # shellcheck disable=SC2144 # one user, so one match
+        [ -e /run/user/*/rgds-lock/locked ] && exit 0
+        sleep 0.1
+    done
+    echo "the screens didn't lock within 5 s"
+    exit 1 ;;
+change)
+    exec pkill --signal USR2 -x lock.py ;;
+esac
+
+locked="${XDG_RUNTIME_DIR:?}/rgds-lock/locked"
+swaymsg -q mode starting
+rm -f "$locked"
+(
+    until [ -e "$locked" ]; do
+        [ -S "$SWAYSOCK" ] || exit 0
+        sleep 0.1
+    done
+    swaymsg -q mode default
+    exec rgds-home
+) &
+tries=0
+while swaymsg -q -t get_version > /dev/null 2>&1; do
+    /usr/local/lib/rgds-shell/lock.py
+    echo "lock: stopped with $?"
+    tries=$((tries + 1))
+    if [ "$tries" = 3 ] && [ ! -e "$locked" ]; then
+        swaynag -m "The lock screen can't start, so the handheld stays locked. See the README: Going back." &
+    fi
+    [ "$tries" -lt 3 ] || sleep 3
+done

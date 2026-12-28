@@ -69,11 +69,12 @@ for name, result, args in (
         f.argtypes = args
 
 
-def request(proxy, number, *args, makes=None, version=None):
-    """Send a Wayland request; makes: the kind of object it creates."""
-    kind = c.byref(c.c_char.in_dll(W, f"wl_{makes}_interface")) if makes else None
+def request(proxy, number, *args, makes=None, version=None, last=False):
+    """Send a Wayland request; makes: the kind of object it creates (a name, or a description as
+    lock.py has them); last: the proxy ends with it."""
+    kind = c.byref(c.c_char.in_dll(W, f"wl_{makes}_interface") if isinstance(makes, str) else makes) if makes else None
     return W.wl_proxy_marshal_flags(P(proxy), c.c_uint32(number), kind, c.c_uint32(
-        version or W.wl_proxy_get_version(proxy)), c.c_uint32(0), *args)
+        version or W.wl_proxy_get_version(proxy)), c.c_uint32(last), *args)
 
 
 class Screen:
@@ -253,12 +254,16 @@ class Window:
         display, self.face = (int.from_bytes(bytes(info[at:at + 8]), "little") for at in (8, 16))
         if not Screen.shm:
             Screen.connect(display)
+        self.share(Screen.shm)
+
+    def share(self, shm):
+        """The picture, in memory that sway sees too."""
         self.w, self.h = 1024, 768
         size = self.w * self.h * 4
         fd = os.memfd_create("screen")
         os.ftruncate(fd, size)
         self.memory = mmap.mmap(fd, size)
-        pool = request(Screen.shm, 0, None, c.c_int(fd), c.c_int(size), makes="shm_pool")
+        pool = request(shm, 0, None, c.c_int(fd), c.c_int(size), makes="shm_pool")
         self.buffer = request(pool, 0, None, *map(c.c_int, (0, self.w, self.h, self.w * 4)),
                               c.c_uint32(1), makes="buffer")
         os.close(fd)

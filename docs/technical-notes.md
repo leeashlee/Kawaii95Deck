@@ -8,9 +8,24 @@ see the [README](../README.md).
 - greetd logs the user straight into sway. No bars or borders; each app fills its screen.
 - The top screen (DSI-2) is for content: video, web. The bottom one (DSI-1, touch) is for the
   terminal and menus.
-- sway starts Home at login through `rgds-home`, which opens it again after a crash. After 3 crashes
-  in a minute it opens a terminal instead.
+- sway starts the lock screen at login through `rgds-lock`, which then starts Home behind it through
+  `rgds-home`. That opens Home again after a crash; after 3 crashes in a minute it opens a terminal
+  instead.
 - The status line on the bottom screen (`rgds-status`): Tailscale, Wi-Fi, battery, clock.
+
+## Lock screen
+
+- `shell/lock.py` asks sway for a session lock (`ext-session-lock`). sway shows nothing else and gives
+  nothing else a button until the lock says so. If the lock crashes, the screens stay locked (plain
+  red), and `rgds-lock` starts it again.
+- It always starts locked. Until the first lock is up, sway has no shortcuts and Home hasn't started, so
+  a lock that can't start leaves no way past it but SSH.
+- `rgds-lock-screen.service` locks before sleep and waits until it's done.
+- After a restart it asks for the passphrase, with no limit on tries; after sleep for 4 button presses. 5
+  wrong combos in a row bring the passphrase back.
+- `~/.config/rgds/lock.json` has the combo, encrypted with the passphrase. While the handheld is on, a hash
+  of the combo is in RAM. It's separate from Notes' passphrase and combo.
+- The volume and brightness keys work while it's locked.
 
 ## Buttons and keyboards
 
