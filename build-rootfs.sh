@@ -76,7 +76,8 @@ for f in "$R"/usr/local/lib/rgds-shell/*.py; do          # ready-made bytecode: 
     chroot "$R" python3 -m py_compile "${f#"$R"}"
 done
 chroot "$R" python3 -c 'import ctypes; [ctypes.CDLL(l) for l in ("libSDL2-2.0.so.0", "libSDL2_ttf-2.0.so.0", "libwayland-client.so.0")]'
-chmod 0440 "$R/etc/sudoers.d/10-wheel-nopasswd"
+chmod 0440 "$R/etc/sudoers.d/10-rgds"
+chroot "$R" visudo -cq                                    # a mistake in it would lock sudo up
 
 say "System settings"
 echo "$HOST_NAME" > "$R/etc/hostname"
@@ -96,7 +97,8 @@ install -m 0644 /etc/yum.repos.d/tailscale.repo "$R/etc/yum.repos.d/tailscale.re
 
 say "The user"
 chroot "$R" useradd -m -u 1000 -G wheel,video,input,audio -c "RG DS+ user" "$USER_NAME"
-# No password (SSH keys only): sudo needs none. Set one later with: sudo passwd ashlee
+# No password yet: the lock screen sets it at the first start, for sudo (rgds-root password).
+# SSH takes keys only (sshd_config.d/10-rgds.conf).
 chroot "$R" passwd -q -l "$USER_NAME"
 install -d -m 0700 -o 1000 -g 1000 "$R/home/$USER_NAME/.ssh"
 install -m 0600 -o 1000 -g 1000 /src/fedora-kernel/authorized_keys "$R/home/$USER_NAME/.ssh/authorized_keys"

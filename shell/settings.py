@@ -4,13 +4,12 @@ Raised rows can be changed, flat ones only tell you something. Commands run on a
 own, which also reads the state again every few seconds while Settings is open, so a button press
 never waits. The slow ones (Wi-Fi, Tailscale) each get another, so the volume never waits for them.
 """
-import json, os, shutil, subprocess, threading, time, uuid
+import json, os, shutil, subprocess, threading, time
 from keyboard import Keyboard, field
 from look import *
 
 BACKLIGHTS = {"top": "backlight1", "bottom": "backlight0"}     # board.conf: NIBOS_BACKLIGHTS
 MIN_PERCENT = 2                                                # board.conf: NIBOS_BACKLIGHT_MIN_PERCENT
-PROTECT_UV = 4100000                                           # board.conf: NIBOS_BATTERY_PROTECT_UV
 STEP, EVERY = 5, 3
 TABS = "Basics", "Network", "Power", "System"
 TAB_PICTURES = "volume", "web", "power", "info"
@@ -30,6 +29,11 @@ def run(*cmd, timeout=10, give=None):
     except (OSError, subprocess.TimeoutExpired) as err:
         print("settings:", cmd[0], type(err).__name__, flush=True)
         return False, ""
+
+
+def as_root(*what, **more):
+    """One of the things rgds-root does without a password."""
+    return run("sudo", "-n", "/usr/local/bin/rgds-root", *what, **more)
 
 
 def number(path, default=0):
@@ -59,12 +63,7 @@ def protected():
 
 
 def protect(on):
-    uv = PROTECT_UV if on else number(BATTERY + "constant_charge_voltage_max")
-    run("sudo", "-n", "tee", BATTERY + "constant_charge_voltage", give=str(uv))
-
-
-def nmcli(*args, **more):
-    return run("sudo", "-n", "nmcli", *args, **more)
+    as_root("battery-protect", "on" if on else "off")
 
 
 def networks(scan):
@@ -77,8 +76,7 @@ def networks(scan):
     known = set(run("nmcli", "-e", "no", "-g", "802-11-wireless.ssid", "connection", "show", *saved)[1]
                 .splitlines()) if saved else set()
     best = {}
-    for line in nmcli("-t", "-e", "no", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "device", "wifi", "list",
-                      "--rescan", "yes" if scan else "no", timeout=20)[1].splitlines():
+    for line in as_root("wifi-list", "yes" if scan else "no", timeout=20)[1].splitlines():
         used, signal, security, name = (line.split(":", 3) + [""] * 3)[:4]
         if name:
             strength = int(signal or 0) + 1000 * (used == "*")
@@ -88,24 +86,6 @@ def networks(scan):
                 best[name] = strength, note, security
     return [(name, 1 + min(3, strength % 1000 // 25), note, security)
             for name, (strength, note, security) in sorted(best.items(), key=lambda n: -n[1][0])]
-
-
-def save(name, password, security, **more):
-    """Save a new locked network, and return its id. NetworkManager reads it from a file, so the
-    password goes through a pipe: in a command, sudo would write it to the log."""
-    made = str(uuid.uuid4())
-    path = f"/etc/NetworkManager/system-connections/{made}.nmconnection"
-    wpa3 = "WPA3" in security and "WPA2" not in security and "WPA1" not in security
-    secret = password.replace("\\", "\\\\").replace(" ", "\\s")
-    lines = ["[connection]", "id=" + "".join(c for c in name if c.isprintable()).replace("\\", "\\\\"), f"uuid={made}", "type=wifi",
-             *(f"{k}={v}" for k, v in more.items()),
-             "[wifi]", "ssid=" + "".join(f"{b};" for b in name.encode()),
-             "[wifi-security]", f"key-mgmt={'sae' if wpa3 else 'wpa-psk'}", f"psk={secret}"]
-    run("sudo", "-n", "install", "-m", "600", "/dev/stdin", path, give="\n".join(lines) + "\n")
-    ok = nmcli("connection", "load", path)[0]
-    if not ok:
-        run("sudo", "-n", "rm", "-f", path)
-    return made if ok else None
 
 
 class Settings:
@@ -210,7 +190,7 @@ class Settings:
         self.know["wifi"] = "Turning on..." if on else "Turning off..."
 
         def switch():
-            nmcli("radio", "wifi", "on" if on else "off")
+            as_root("wifi", "on" if on else "off")
             time.sleep(2 if on else .5)                        # it takes a moment to join
         self.aside("wifi", switch)
 
@@ -220,9 +200,8 @@ class Settings:
             self.start("rgds-tailscale", "rgds-tailscale-up")
         elif now in ("Connected", "Off"):
             self.know["tailscale"] = "One moment..."
-            self.aside("tailscale", lambda: run("sudo", "-n", "tailscale", *(
-                ("down",) if now == "Connected" else
-                ("up", "--ssh", "--netfilter-mode=off", "--hostname=rgds")), timeout=30))
+            self.aside("tailscale", lambda: as_root(
+                "tailscale", "down" if now == "Connected" else "up", timeout=30))
 
     def start(self, name, *command):
         """A program that still needs the terminal. Closing it comes back here."""
@@ -259,7 +238,7 @@ class Settings:
         self.joining, self.trouble = name, ""
 
         def connect():
-            ok = nmcli("--wait", "30", "device", "wifi", "connect", name, timeout=40)[0]
+            ok = as_root("wifi-join", name, timeout=40)[0]
             self.joining, self.trouble = None, "" if ok else name
             self.nets = networks(False)
         self.aside("join", connect)
@@ -283,10 +262,8 @@ class Settings:
                 time.sleep(1)
                 self.joining, self.trouble, self.wrong = None, name, (name, password)
                 return
-            made = save(name, password, security)
-            ok = made and nmcli("--wait", "40", "connection", "up", "uuid", made, timeout=50)[0]
-            if made and not ok:                                # or it would count as saved
-                nmcli("connection", "delete", "uuid", made)
+            ok = as_root("wifi-new", timeout=70,               # not in the command: sudo would log it
+                         give=json.dumps({"name": name, "password": password, "security": security}))[0]
             if not ok:
                 self.wrong = name, password
             self.joining, self.trouble = None, "" if ok else name

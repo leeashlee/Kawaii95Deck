@@ -1,0 +1,139 @@
+#!/usr/bin/python3 -I
+"""The few things the shell does as root. sudo lets it run without a password (sudoers.d/10-rgds),
+so it must stay small: every argument is checked, and nothing here takes a command, a path or a
+program's options from outside.
+
+  restart | power-off | nibos          nibos: start nibOS from now on, and restart
+  battery-protect on|off
+  wifi on|off
+  wifi-list yes|no                     nmcli's list; yes: look around again first
+  wifi-join NAME                       an open network, or one it knows
+  wifi-new                             a locked one: {"name", "password", "security"} on stdin
+  tailscale up|down|login
+  password                             the user's password: the old one and the new one, a line each
+                                       on stdin. The old one isn't looked at if there's none yet.
+"""
+import ctypes, getpass, json, os, pwd, subprocess, sys, time, uuid
+
+BATTERY = "/sys/class/power_supply/rk817-battery/constant_charge_voltage"
+PROTECT_UV = 4100000                                           # board.conf: NIBOS_BATTERY_PROTECT_UV
+CONNECTIONS = "/etc/NetworkManager/system-connections"
+# --netfilter-mode=off: the kernel has no nftables/iptables, so tailscaled can't add firewall
+# rules (it works without them). --ssh lets you reach the handheld with Tailscale SSH too.
+TAILSCALE = "--ssh", "--netfilter-mode=off", "--hostname=rgds"
+SHORTEST, LONGEST = 8, 500
+
+
+def run(*cmd, timeout=60, **more):
+    return subprocess.run(cmd, timeout=timeout, **more).returncode == 0
+
+
+def plain(text, longest):
+    """It's text without line breaks and the like, which would add lines to a file."""
+    return isinstance(text, str) and 0 < len(text) <= longest and text.isprintable()
+
+
+def nibos():
+    return run("/usr/local/bin/nibos-bootctl", "try", "A") and run("systemctl", "reboot")
+
+
+def battery_protect(on):
+    if on:
+        uv = PROTECT_UV
+    else:
+        with open(BATTERY + "_max") as f:
+            uv = int(f.read())
+    with open(BATTERY, "w") as f:
+        f.write(str(uv))
+    return True
+
+
+def wifi_list(scan):
+    return run("nmcli", "-t", "-e", "no", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "device", "wifi", "list",
+               "--rescan", scan)
+
+
+def wifi_join(name):
+    return not name.startswith("-") and run("nmcli", "--wait", "30", "device", "wifi", "connect", name)
+
+
+def wifi_new():
+    """NetworkManager reads it from a file: in a command, others could see the password. A network
+    it can't join is taken out again, or it would count as saved."""
+    asked = json.loads(sys.stdin.read(4096))
+    name, password, security = asked["name"], asked["password"], asked["security"]
+    if not (isinstance(name, str) and 0 < len(name.encode()) <= 32 and plain(password, 64)):
+        return False
+    made = str(uuid.uuid4())
+    path = f"{CONNECTIONS}/{made}.nmconnection"
+    wpa3 = "WPA3" in security and "WPA2" not in security and "WPA1" not in security
+    secret = password.replace("\\", "\\\\").replace(" ", "\\s")
+    lines = ["[connection]", "id=" + "".join(ch for ch in name if ch.isprintable()).replace("\\", "\\\\"),
+             f"uuid={made}", "type=wifi",
+             "[wifi]", "ssid=" + "".join(f"{b};" for b in name.encode()),
+             "[wifi-security]", f"key-mgmt={'sae' if wpa3 else 'wpa-psk'}", f"psk={secret}"]
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write("\n".join(lines) + "\n")
+    if not run("nmcli", "connection", "load", path):
+        os.unlink(path)
+        return False
+    if run("nmcli", "--wait", "40", "connection", "up", "uuid", made):
+        return True
+    run("nmcli", "connection", "delete", "uuid", made)
+    return False
+
+
+def password():
+    user = pwd.getpwuid(int(os.environ["SUDO_UID"])).pw_name    # sudo says who asks
+    if sys.stdin.isatty():
+        old, new = getpass.getpass("Old password (Enter if there's none): "), getpass.getpass("New password: ")
+        if new != getpass.getpass("Once more: "):
+            print("Those two weren't the same.", file=sys.stderr)
+            return False
+    else:
+        old, new = (sys.stdin.read(4096).split("\n") + [""])[:2]
+    if user == "root" or not plain(new, LONGEST) or len(new) < SHORTEST:
+        print(f"At least {SHORTEST} characters.", file=sys.stderr)
+        return False
+    with open("/etc/shadow") as f:
+        now = next(line.split(":")[1] for line in f if line.startswith(user + ":"))
+    if now.strip("!*"):                                        # there's one, so the old one must be right
+        crypt = ctypes.CDLL("libcrypt.so.2").crypt
+        crypt.restype, crypt.argtypes = ctypes.c_char_p, (ctypes.c_char_p, ctypes.c_char_p)
+        if not old or "\0" in old or crypt(old.encode(), now.encode()) != now.encode():
+            time.sleep(2)
+            print("That's not the old password.", file=sys.stderr)
+            return False
+        if old == new:
+            return True
+    return run("chpasswd", input=f"{user}:{new}\n", text=True)
+
+
+DOES = {
+    ("restart",): lambda: run("systemctl", "reboot"),
+    ("power-off",): lambda: run("systemctl", "poweroff"),
+    ("nibos",): nibos,
+    ("battery-protect", "on"): lambda: battery_protect(True),
+    ("battery-protect", "off"): lambda: battery_protect(False),
+    ("wifi", "on"): lambda: run("nmcli", "radio", "wifi", "on"),
+    ("wifi", "off"): lambda: run("nmcli", "radio", "wifi", "off"),
+    ("wifi-list", "yes"): lambda: wifi_list("yes"),
+    ("wifi-list", "no"): lambda: wifi_list("no"),
+    ("wifi-new",): wifi_new,
+    ("tailscale", "up"): lambda: run("tailscale", "up", *TAILSCALE),
+    ("tailscale", "down"): lambda: run("tailscale", "down"),
+    ("tailscale", "login"): lambda: run("tailscale", "up", "--qr", *TAILSCALE, timeout=None),
+    ("password",): password,
+}
+
+if __name__ == "__main__":
+    os.environ["PATH"] = "/usr/sbin:/usr/bin"
+    os.umask(0o077)
+    asked = tuple(sys.argv[1:])
+    if asked in DOES:
+        ok = DOES[asked]()
+    elif len(asked) == 2 and asked[0] == "wifi-join":
+        ok = wifi_join(asked[1])
+    else:
+        sys.exit(__doc__)
+    sys.exit(0 if ok else 1)

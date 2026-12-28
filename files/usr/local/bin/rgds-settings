@@ -10,7 +10,6 @@ import curses, json, os, shutil, socket, subprocess, time
 BACKLIGHTS = {"top": "backlight1", "bottom": "backlight0"}   # board.conf: NIBOS_BACKLIGHTS
 MIN_PERCENT = 2                                              # board.conf: NIBOS_BACKLIGHT_MIN_PERCENT
 BATTERY = "/sys/class/power_supply/rk817-battery"
-PROTECT_UV = 4100000                                         # board.conf: NIBOS_BATTERY_PROTECT_UV
 STEP = 5
 
 
@@ -19,6 +18,11 @@ def run(*cmd, timeout=5):
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
     except Exception:
         return ""
+
+
+def as_root(*what, timeout=5):
+    """One of the things rgds-root does without a password."""
+    return run("sudo", "-n", "/usr/local/bin/rgds-root", *what, timeout=timeout)
 
 
 def read(path, default=""):
@@ -128,9 +132,7 @@ def protect():
 
 
 def set_protect(on):
-    uv = PROTECT_UV if on else int(read(f"{BATTERY}/constant_charge_voltage_max", "0"))
-    subprocess.run(["sudo", "-n", "tee", f"{BATTERY}/constant_charge_voltage"],
-                   input=str(uv), capture_output=True, text=True)
+    as_root("battery-protect", "on" if on else "off")
 
 
 def memory():
@@ -207,10 +209,9 @@ def build(stdscr):
         if st == "login":
             outside(stdscr, "rgds-tailscale-up")
         elif st == "on":
-            run("sudo", "-n", "tailscale", "down", timeout=15)
+            as_root("tailscale", "down", timeout=15)
         elif st == "off":
-            run("sudo", "-n", "tailscale", "up", "--ssh", "--netfilter-mode=off",
-                "--hostname=rgds", timeout=30)
+            as_root("tailscale", "up", timeout=30)
 
     def bat_text():
         cap, st = battery()
@@ -230,8 +231,7 @@ def build(stdscr):
             s.sendto(b"sleep", "/run/rgds-padmap.sock")
 
     def to_nibos():
-        run("sudo", "-n", "/usr/local/bin/nibos-bootctl", "try", "A")
-        run("sudo", "-n", "systemctl", "reboot")
+        as_root("nibos")
 
     return [
         "Sound",
@@ -257,9 +257,9 @@ def build(stdscr):
         Row("System (/)", lambda: free("/")),
         Row("Sleep", lambda: "A: sleep now (the power button or lid does it too)",
             press=sleep_now),
-        Row("Restart", lambda: "A twice", press=lambda: run("sudo", "-n", "systemctl", "reboot"),
+        Row("Restart", lambda: "A twice", press=lambda: as_root("restart"),
             confirm="restart"),
-        Row("Power off", lambda: "A twice", press=lambda: run("sudo", "-n", "systemctl", "poweroff"),
+        Row("Power off", lambda: "A twice", press=lambda: as_root("power-off"),
             confirm="power off"),
         Row("Switch to nibOS", lambda: "A twice", press=to_nibos, confirm="restart into nibOS"),
     ]

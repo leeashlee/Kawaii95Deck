@@ -27,6 +27,18 @@ see the [README](../README.md).
   of the combo is in RAM. It's separate from Notes' passphrase and combo.
 - The volume and brightness keys work while it's locked.
 
+## sudo
+
+- `sudo` asks for the user's password. The lock screen sets it to its passphrase at the first start and
+  changes it along with it. If you change it with `passwd`, the two go their own ways, and the lock says so
+  when you next change its passphrase.
+- `rgds-root` is the one program `sudo` runs without asking (`sudoers.d/10-rgds`). Settings, the Start menu
+  and the Tailscale login use it. It takes a fixed list of requests: restart, power off, switch to nibOS,
+  battery protect, Wi-Fi, Tailscale and the password (which needs the old one). To let the shell do
+  something new as root, add it there.
+- Until a password is set, any program of the user's can set the first one.
+- SSH takes keys only (`sshd_config.d/10-rgds.conf`), so the password isn't a way in from the network.
+
 ## Buttons and keyboards
 
 - `rgds-padmap` turns the buttons into keys and the stick into a pointer.
@@ -117,8 +129,8 @@ see the [README](../README.md).
 
 - NIBOS-DATA (exFAT) is mounted at `/data`, owned by the user.
 - The `video` group may set the brightness (`70-rgds-backlight.rules`), as on nibOS.
-- The host name is `rgds` (`HOST_NAME` in `build-rootfs.sh`). For a password, for example for the text
-  login, run `sudo passwd $USER`.
+- The host name is `rgds` (`HOST_NAME` in `build-rootfs.sh`). The text login takes the
+  same password as `sudo`.
 - The kernel is nibOS's: `dnf` won't install Fedora's (`excludepkgs=kernel*`).
 - `rgds-boot-good.service` marks the slot as good about 20 s after the session starts.
 - Left out: SELinux policy, firewalld (no nftables in the kernel), sssd, audit, fwupd, Flatpak, GNOME.

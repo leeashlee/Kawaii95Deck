@@ -61,7 +61,10 @@ Home's own apps change a few of these.
 - **The lock screen doesn't protect the card itself.** Nothing on it is encrypted except your notes, so
   someone who takes the card out can read the rest.
 - It locks when it sleeps. Left on and awake, it stays open.
-- The user has no password and can use `sudo` without one. You log in over SSH with your key.
+- `sudo` asks for the lock screen's passphrase. Settings, the Start menu and the Tailscale login work
+  without it.
+- You log in over SSH with your key; the passphrase doesn't work there. Tailscale SSH is on too, and your
+  tailnet's rules decide who gets in with that, and whether as root.
 - There is no firewall, because the kernel doesn't support one.
 
 How each part works, and why: [docs/technical-notes.md](docs/technical-notes.md).
@@ -216,7 +219,7 @@ sudo reboot
 ### 6. First start
 
 The lock screen asks you to choose a passphrase and a four-button combo, and then Home opens. Change them
-later with **Change lock** in the Y menu. Wi-Fi networks saved in nibOS are added by themselves; you
+later with **Change lock** in the Y menu. The passphrase is also what `sudo` asks for. Wi-Fi networks saved in nibOS are added by themselves; you
 can add others in Settings → Network. The address for SSH is there too:
 
 ```bash
@@ -232,9 +235,19 @@ You can delete the two files you copied from `/data`.
   also hold **A** while powering on, which starts nibOS that one time.
 - **Go back to nibOS:** Start → Switch to nibOS. To return, run `sudo nibos-bootctl try B` in nibOS
   and restart.
-- **You forgot the lock's passphrase, or the lock screen can't start:** log in over SSH from your computer.
-  To choose a new passphrase, run `rm ~/.config/rgds/lock.json` and restart. To see why it can't start, run
-  `journalctl -t sway`.
+- **The lock screen can't start:** log in over SSH from your computer and run `journalctl -t sway` to see
+  why. If you never got to choose a passphrase, `sudo -n rgds-root password` gives `sudo` its password.
+- **You forgot the passphrase:** start nibOS (hold **A** while powering on) and run this there, with your
+  own user name. The next start asks you to choose a new one:
+
+  ```bash
+  name=your-user-name
+  sudo mount /dev/disk/by-partlabel/nibos-root-b /mnt
+  sudo rm "/mnt/home/$name/.config/rgds/lock.json"
+  sudo sed -i "s/^$name:[^:]*:/$name:!:/" /mnt/etc/shadow
+  sudo umount /mnt
+  ```
+
 - **Update Kawaii95Deck:** get the new code, build again, switch to nibOS and repeat step 5. You only
   need `write-fit` again if you rebuilt the kernel.
 - **Don't update nibOS from inside nibOS** while you want to keep this: its updates are written to
