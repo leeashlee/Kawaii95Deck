@@ -14,80 +14,225 @@ Both screens, the top one above the bottom one.
 |---|---|---|
 | <img src="docs/screenshots/settings.png" alt="Settings: volume and brightness bars" width="260"> | <img src="docs/screenshots/notes.png" alt="Writing a note with the on-screen keyboard" width="260"> | <img src="docs/screenshots/youtube.png" alt="Searching YouTube with the on-screen keyboard" width="260"> |
 
-A light Fedora 45 root for nibOS's slot B (`nibos-root-b`, p4), instead of Fedora + Phosh.
-Same kernel, Falcon FIT and boot path as the Phosh build, so only the root partition changes.
-nibOS on slot A is untouched and stays the fallback (hold A at power-on).
+It installs next to [nibOS](https://github.com/abradburne/nibos), on the card's second system slot.
+nibOS stays on the first one, so you can always go back to it.
 
 ## What's in it
 
-| | |
+**Home** has a tile for each app, on both screens:
+
+- **Notes**: encrypted notes. Unlock them with a passphrase, then with a quick four-button combo.
+- **Web**: the page on the top screen, its links as big buttons on the bottom one. Ads are blocked
+  and no history is kept.
+- **YouTube**: search on the bottom screen, watch on the top one, up to 720p.
+- **Videos**: plays the files you put in `Videos` on the card.
+- **Server**: a terminal on your own server, over Tailscale (from the Y menu for now).
+- **Terminal**: a plain shell.
+- **Settings**: sound, brightness, Wi-Fi, Tailscale, battery and power.
+
+There are three themes: Dawn, Retro Girly and Moon. Change them from the Start menu.
+
+### Buttons
+
+| Button | What it does |
 |---|---|
-| Session | greetd logs the user straight into sway. No bars or borders; each app fills its screen. Top (DSI-2) is for content: video, web. Bottom (DSI-1, touch) is for the terminal and menus. |
-| Buttons | `rgds-padmap`, as before: D-pad arrows, A Enter/click, B Esc, X Space, L1/R1 Tab, stick pointer. **Y** opens or closes the app menu (fuzzel), **Home** goes back to the custom Home (`shell/`) and leaves the app open (the app menu while Home isn't running), **hold B** (0.7 s) closes the app (a tap is Esc), **L2 / R2** move an app to the top / bottom screen, **Start** fullscreen (on Home: the Start menu), **Select** shows or hides the on-screen keyboard (wvkbd, built from source). sway starts Home at login through `rgds-home`, which opens it again after a crash (after 3 in a minute it opens a terminal instead). The themes (Dawn, Retro Girly, Moon) are in `shell/look.py`; Start → Theme changes them, and the choice is kept in `~/.config/rgds/theme`. The pixel fonts are in `files/usr/share/fonts/rgds` (SIL Open Font License); letters they lack are drawn in DejaVu. Home's own screens have their own keyboard (`shell/keyboard.py`): there **X** is Shift, **Y** a space, **B** deletes (held: goes back), **L1 / R1** move the cursor. The volume keys step by 5% and show a bar on the bottom screen (wob). |
-| Status line | Bottom screen: Tailscale, Wi-Fi, battery, clock (`rgds-status`). |
-| Server | `Server` tile: `mosh` into the server's `tmux` session over Tailscale (falls back to `ssh`). The server's Tailscale name is asked for once, then kept in `~/.config/rgds/server`. The server needs `mosh` installed. |
-| Tailscale | `Tailscale login` tile: `tailscale up --qr --ssh`. Scan the QR code with your phone, once. Runs with `--netfilter-mode=off` because the kernel has no nftables. |
-| Notes | `Notes` tile: one `age`-encrypted file per note in `/data/notes` (the card's data partition). After a restart it asks for the passphrase (no limit on tries); after that, and after sleep, 4 button presses open it, and 5 wrong combos in a row bring the passphrase back. The key is in `/data/notes/.key.age`, encrypted with the passphrase, so notes survive a reflash; **copy the whole folder, hidden files included, to back them up**. In between it waits in RAM, encrypted with the combo. Notes are decrypted to RAM to edit, never to the card, and save themselves every 5 seconds. `rgds-lock-notes.service` locks it just before sleep, so nothing shows on waking. Note names aren't encrypted. Home opens the shell's own Notes (`shell/notes.py`, with the encryption in `shell/vault.py`): the same files, passphrase and combo, saved 1.5 s after the last key, and locking also drops the note and the key from memory. The terminal one (`rgds-notes`) stays in the app menu until the new one has proved itself; only one of them can be open. A forgotten passphrase can't be recovered. |
-| Video | `mpv` with RPM Fusion's full ffmpeg and `yt-dlp`. Software decoding, capped at 720p H.264 (`/etc/mpv/mpv.conf`). The shell's YouTube (`shell/youtube.py`): search and results below, the video on top; the picked video is looked up before A is pressed, and mpv waits between videos and is told what to do over its socket. `vo=gpu`, because gpu-next dropped 38 of 60 frames a second at 720p60. `Videos` tile (`rgds-videos`): search YouTube by name, open a link, or play what's in `/data/Videos`. Video opens on the top screen; hold B to stop it. yt-dlp stays loaded while `Videos` is open (loading it takes 4 s), and mpv asks for web video in 4 MB pieces, because YouTube slows whole-file requests to 7 kB/s. |
-| Web | The shell's own browser: the page on the top screen (`shell/page.py`, WebKitGTK), its links as big buttons on the bottom one (`shell/web.py`). A page's scripts are off until they're turned on for that site, known ad servers are blocked, and nothing visited is kept. No sound or video in pages. It gets a fixed share of the memory, so a page that's too heavy closes and the rest goes on. Dillo stays for the lightest browsing. |
-| Wi-Fi | At every boot, `rgds-wifi-import` adds the networks nibOS has saved (iwd's files on `nibos-state`, read-only), so a fresh flash is online at once; no password is in the image. Also `fedora-wifi.txt` on the NIBOS partition, or the `Wi-Fi` tile (`nmtui`). |
-| Sound | Both sound drivers loaded at boot (`modules-load.d`; `modprobe.d/dist-alsa.conf` replaces a Fedora rule that needs `snd-seq`, which this kernel lacks), nibOS's WirePlumber rules (speakers the default), and a silent stream that keeps the speaker amps locked (`rgds-speakers-keepalive`, a user service). The amps use the maker's tuning (speaker protection on, higher gain) if `fedora-kernel/aw88166-official.bin` is there, copied from your own BananaOS or stock card; else nibOS's. That file isn't redistributable, so **keep images built with it private**. `rgds-volume` has a gentler curve than PipeWire's: 50% is 9 dB below full, not 18. `rgds-audio-switch` (a user service) sends the sound to the headphones while they're plugged in. They start at 20% at most each time. `files/usr/share/alsa/ucm2/Rockchip/rk817-sound/HiFi.conf` is Fedora's with one line added, which sets the headphone chip to full (it was stuck 20 dB down); an `alsa-ucm` update puts Fedora's back. |
-| Sleep | Deep sleep (about 49 mA, nibOS's measurement). A tap of the power button or closing the lid sleeps; holding the power button 2 s powers off (`rgds-padmap`; logind handles the lid). The USB host controller hangs the kernel if it's suspended, so `system-sleep/rgds-unbind` unbinds it around sleep, as nibOS does. The screens go dark at once; the device itself is asleep about 2.5 s later, once NetworkManager lets go of Wi-Fi. Wi-Fi is back about 8 s after waking. |
-| Data | NIBOS-DATA (exFAT) is mounted at `/data`, owned by the user. |
-| Settings | `Settings` in the menu (`rgds-settings`, in the terminal until the shell has its own): volume and output, each screen's brightness, Wi-Fi, Tailscale, battery and battery protect, memory and storage, sleep, restart, power off, switch to nibOS. D-pad moves and changes, A selects, B quits; power actions need A twice. The `video` group may set brightness (`70-rgds-backlight.rules`), as on nibOS. |
-| Left out | SELinux policy, firewalld (no nftables in the kernel), sssd, audit, fwupd, Flatpak, GNOME. |
+| D-pad | Move |
+| A | Select |
+| B | Back; hold it to close the app |
+| X | Space |
+| Y | App menu |
+| L1 / R1 | Previous / next field |
+| L2 / R2 | Move the app to the top / bottom screen |
+| Stick | Mouse pointer |
+| Start | Start menu on Home; full screen in apps |
+| Select | Show or hide the on-screen keyboard |
+| Home | Back to Home, leaving the app open |
+| Power | Tap to sleep; hold for 2 seconds to power off |
 
-One user (`USER_NAME` in `build-rootfs.sh`), SSH key only (`fedora-kernel/authorized_keys`, i.e. `~/.ssh/rgds_ed25519`), passwordless
-sudo, no password (set one with `sudo passwd $USER` if you want the text login fallback to work).
-Host name `rgds`, time zone Asia/Jerusalem. `dnf` won't install Fedora kernels (`excludepkgs=kernel*`).
+Home's own apps change a few of these.
 
-## Build
+### Good to know
 
-On this Mac, with Docker running:
+- **A forgotten Notes passphrase can't be recovered.** To back your notes up, copy the whole `notes`
+  folder from the card, hidden files included.
+- The user has no password and can use `sudo` without one. You log in over SSH with your key.
+- There is no firewall, because the kernel doesn't support one.
+
+How each part works, and why: [docs/technical-notes.md](docs/technical-notes.md).
+
+## Install
+
+There's no ready-made image to download yet, so you build your own. There are four parts: get the
+kernel from nibOS, choose your settings, build, and copy the result to the handheld.
+
+### What you need
+
+- An Anbernic RG DS+ running nibOS from a **downloaded nibOS image**
+  ([how to install it](https://github.com/abradburne/nibos/blob/main/docs/install.md#writing-an-image)).
+  A nibOS development card doesn't have the second slot. Set up Wi-Fi and an SSH key in its
+  `provision.toml`, so that `ssh nibos@nibos.local` works.
+- An **arm64** computer with Docker: an Apple silicon Mac, or arm64 Linux. An ordinary Intel or AMD
+  PC would build an image the handheld can't run.
+- The Arch Linux ARM build machine from step 0 of
+  [nibOS's building guide](https://github.com/abradburne/nibos/blob/main/docs/building.md#0-one-time-setup).
+  You can skip its stock firmware part.
+
+### 1. Get the code
+
+The build expects this repository in a folder called `cyberdeck`, inside a folder of its own:
+
+```bash
+mkdir kawaii95 && cd kawaii95
+git clone https://github.com/leeashlee/Kawaii95Deck.git cyberdeck
+git clone https://github.com/abradburne/nibos.git
+mkdir -p fedora-kernel images/fedora
+```
+
+At the end of step 3 it looks like this:
+
+```
+kawaii95/
+  cyberdeck/                            this repository
+  nibos/                                nibOS's source
+  fedora-kernel/authorized_keys         your SSH public key
+  fedora-kernel/firmware.tar            Wi-Fi, Bluetooth and speaker files
+  images/fedora/fedora-root.ext4.zst    the kernel's modules, and the tool that switches slots
+  images/falcon-b.itb                   the kernel, for the second slot
+```
+
+### 2. Prepare the kernel
+
+You do this once. Run it **in the Arch Linux ARM build machine**, from `kawaii95/nibos` (OrbStack
+machines see your Mac's folders at the same paths).
+
+Build the kernel and nibOS's tools (this is the slow part):
+
+```bash
+bash kernel/build.sh
+bash uboot/build.sh
+(cd hw && PKGDEST="$PWD/out" BUILDDIR="$HOME/makepkg-build" makepkg -f --nodeps)
+```
+
+Pack the kernel to start from the second slot. nibOS's own kernel file won't do, because it starts a
+nibOS program that isn't in this system.
+
+```bash
+. tools/lib.sh
+gzip -dc kernel/out/Image.gz > /tmp/Image
+python3 uboot/mkfalcon.py "$RKBIN/$SOC_RKBIN_BL31" /tmp/Image "kernel/out/$BOARD_DTB.dtb" \
+    "root=PARTLABEL=nibos-root-b rootfstype=ext4 rootwait rw console=tty1 fbcon=font:TER16x32 watchdog.open_timeout=60 quiet loglevel=3" \
+    ../images/falcon-b.itb --memory $BOARD_MEMORY
+```
+
+Pack the modules and the slot tool:
+
+```bash
+base=$(mktemp -d)
+mkdir -p "$base/usr/local/bin"
+tar -C "$base/usr" --zstd -xf kernel/out/modules.tar.zst
+tar -C "$base" -xf "$(ls -t hw/out/nibos-hw-[0-9]*.pkg.tar.* | head -1)" usr/bin/nibos-bootctl
+mv "$base/usr/bin/nibos-bootctl" "$base/usr/local/bin/"
+mkfs.ext4 -q -d "$base" /tmp/base.ext4 1G
+zstd -f /tmp/base.ext4 -o ../images/fedora/fedora-root.ext4.zst
+```
+
+Pack the firmware:
+
+```bash
+fw=$(mktemp -d)
+python3 boards/rg-ds-plus/hw/aw88166-tuning.py "$fw/aw88166_acf.bin"
+tar -cf ../fedora-kernel/firmware.tar -C "$fw" aw88166_acf.bin -C /usr/lib/firmware rtw88 rtl_bt
+```
+
+### 3. Choose your settings
+
+Back on your computer, in `kawaii95`:
+
+1. Copy your SSH **public** key. It's the only way to log in over SSH.
+
+   ```bash
+   cp ~/.ssh/id_ed25519.pub fedora-kernel/authorized_keys
+   ```
+
+2. In `cyberdeck/build-rootfs.sh`, set `USER_NAME` and `TZ_NAME` (your time zone, such as
+   `Europe/London`).
+3. In `cyberdeck/files/etc/greetd/config.toml`, set `user` under `[initial_session]` to the same
+   name as `USER_NAME`. If they differ, the handheld won't log in to Home.
+
+### 4. Build
+
+With Docker running, in `kawaii95`:
 
 ```bash
 cyberdeck/build.sh
 ```
 
-It writes `images/cyberdeck/cyberdeck-root.ext4.zst` (a 3 GiB ext4 image labelled `fedora-root`).
-The kernel modules and `nibos-bootctl` are taken from `images/fedora/fedora-root.ext4.zst`, the
-firmware from `fedora-kernel/firmware.tar`.
+The result is `images/cyberdeck/cyberdeck-root.ext4.zst`. The icons, stickers and wallpapers aren't
+in this repository ([why](#credits-and-licences)), so the shell shows empty boxes in their place.
 
-## Flash slot B from the Mac
+### 5. Copy it to the handheld
 
-This **replaces the Fedora + Phosh install** on slot B, home folder included. Copy anything you
-want to keep off it first.
+> [!WARNING]
+> This erases everything in the second slot (`nibos-root-b`), including an older Kawaii95Deck and its
+> home folder. nibOS, and the games, notes and videos on the card's data partition, aren't touched.
 
-1. Put the card in the Mac. Find it with `diskutil list`: a ~62.5 GB disk whose partition 4 is a
-   3.2 GB `Linux Filesystem` (below it's `disk8`; check yours).
-2. Unmount it and write partition 4:
+Start the handheld in nibOS, then copy both files to the card:
 
 ```bash
-diskutil unmountDisk /dev/disk8
+scp images/falcon-b.itb images/cyberdeck/cyberdeck-root.ext4.zst nibos@nibos.local:/mnt/roms/
+ssh nibos@nibos.local
 ```
+
+Now **on the handheld**, check which slot is running:
 
 ```bash
-zstd -dc images/cyberdeck/cyberdeck-root.ext4.zst | sudo dd of=/dev/rdisk8s4 bs=4m
+grep -o 'nibos-root-[ab]' /proc/cmdline
 ```
+
+It must say `nibos-root-a`. If it says `nibos-root-b`, a nibOS update has moved nibOS to the second
+slot. Stop here: run `sudo nibos-bootctl rollback`, restart, and check again.
+
+Write the system and its kernel to the second slot:
 
 ```bash
-diskutil eject /dev/disk8
+zstd -dc /mnt/roms/cyberdeck-root.ext4.zst | sudo dd of=/dev/disk/by-partlabel/nibos-root-b bs=4M conv=fsync
+sudo nibos-bootctl write-fit B /mnt/roms/falcon-b.itb
 ```
 
-3. Put the card in TF1 and power on. Reflashing gives the handheld new SSH host keys, so the Mac warns once: `ssh-keygen -R 192.168.0.176`, then connect again.
-   Then Slot B is already the default (the Phosh build was confirmed
-   good), so it boots straight into sway. If it doesn't come up, hold A at power-on for nibOS.
+Then start it:
 
-If slot B was not the active slot, boot nibOS and run `sudo nibos-bootctl try B`;
-`rgds-boot-good.service` confirms the slot about 20 s after the session starts.
+```bash
+sudo nibos-bootctl status    # if it says "no boot control block", run: sudo nibos-bootctl init
+sudo nibos-bootctl try B
+sudo reboot
+```
 
-## First boot checklist
+### 6. First start
 
-- The top screen is the right way up (no transform: the 180 tried first came out upside down). If not,
-  add `transform 180` to the `output DSI-2` line in `/etc/sway/config.d/50-rgds.conf`, then `swaymsg reload`.
-- `Tailscale login` tile, then the `Server` tile.
-- Play a YouTube link and a local file from `/data`; watch `top` for CPU use at 720p.
-- `free -h` at idle, to compare with Phosh's ~718 MB.
+The handheld starts straight into Home. Wi-Fi networks saved in nibOS are added by themselves; you
+can add others in Settings → Network. The address for SSH is there too:
+
+```bash
+ssh your-user-name@the-address
+```
+
+Once Home has been up for about 20 seconds, the slot is marked as working and starts every time.
+You can delete the two files you copied from `/data`.
+
+### Going back, updating and problems
+
+- **It doesn't start:** after three failed starts the handheld goes back to nibOS by itself. You can
+  also hold **A** while powering on, which starts nibOS that one time.
+- **Go back to nibOS:** Start → Switch to nibOS. To return, run `sudo nibos-bootctl try B` in nibOS
+  and restart.
+- **Update Kawaii95Deck:** get the new code, build again, switch to nibOS and repeat step 5. You only
+  need `write-fit` again if you rebuilt the kernel.
+- **Don't update nibOS from inside nibOS** while you want to keep this: its updates are written to
+  the slot that isn't running, which is this one.
+- **SSH says the host key changed:** that's normal after installing again. Run
+  `ssh-keygen -R the-address`.
+- **The top screen is upside down:** add `transform 180` to the `output DSI-2` line in
+  `/etc/sway/config.d/50-rgds.conf`, then restart.
 
 ## Next
 
