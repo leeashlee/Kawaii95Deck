@@ -39,8 +39,9 @@ see the [README](../README.md).
 - Before the passphrase, the user has the home that came with the image. sway, PipeWire and SSH start there.
   Opening the safe mounts the real home and the Tailscale login over them, then starts `tailscaled` and Home.
   sway itself stays in the old folder, so it starts apps with `env -C ~`.
-- The first home stays mounted at `/var/lib/rgds/front`. The SSH keys that may log in are copied there each
-  time the safe opens, and the theme when it changes, so both are right after a restart.
+- The first home stays mounted at `/var/lib/rgds/front`. The SSH keys that may log in are copied there when
+  the safe opens and each time the list changes (`rgds-keys`), and the theme when it changes, so both are
+  right after a restart. A key you take out can't log in any more, locked or not.
 - The key stays in the kernel's memory until the handheld turns off, also during sleep.
 - It needs `CONFIG_FS_ENCRYPTION` (`kernel/encryption.config`), which nibOS's kernel leaves out, and the
   `encrypt` feature on the root file system, which older kernels here mount all the same.

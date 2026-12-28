@@ -97,13 +97,21 @@ def mount(user):
         run("mount", "--bind", f"{SAFE}/tailscale", TAILSCALE)
     if not mounted(user.pw_dir):
         run("mount", "--bind", f"{SAFE}/home", user.pw_dir)
-        # The next start takes the SSH keys you have now. As the user: it's their file, and may be a link.
-        try:
-            run("cp", "--", f"{user.pw_dir}/.ssh/authorized_keys", f"{FRONT}/.ssh/authorized_keys",
-                user=user.pw_uid, group=user.pw_gid, extra_groups=[], stderr=subprocess.DEVNULL)
-        except subprocess.CalledProcessError:
-            pass                                               # there's none
+    keep_keys(user)
     start_tailscale()
+
+
+def keep_keys(user):
+    """The locked handheld takes the SSH keys you have now, and hears of each change to them. Watched
+    first, so no change falls in between. It mustn't keep the files from opening."""
+    for cmd, more in (
+            (["systemctl", "start", f"rgds-keys@{user.pw_name}.path"], {}),
+            (["/usr/local/bin/rgds-keys"], {"user": user.pw_uid, "group": user.pw_gid, "extra_groups": [],
+                                            "env": {"HOME": user.pw_dir, "PATH": "/usr/bin"}})):
+        try:
+            subprocess.run(cmd, check=True, timeout=20, **more)
+        except (OSError, subprocess.SubprocessError) as err:
+            print("The SSH keys for the locked handheld:", err, file=sys.stderr)
 
 
 def start_tailscale():

@@ -1,0 +1,36 @@
+#!/bin/sh
+# Keep the locked handheld's list of SSH keys the same as the user's own, so a key that's been taken
+# out can't log in after a restart. As the user: it's their file, and may be a link.
+#
+#   rgds-keys           once: shell/safe.py runs it when the encrypted home opens
+#   rgds-keys settle    until it hasn't changed for a second: rgds-keys@.path runs it after each change.
+#                       systemd doesn't watch in the meantime, and would miss one.
+umask 077
+mine="$HOME/.ssh/authorized_keys"
+front=/var/lib/rgds/front/.ssh
+[ -d "${front%/.ssh}" ] || exit 0                         # nothing is encrypted: there's only one list
+
+copy() {
+    if [ -e "$mine" ]; then
+        mkdir -p "$front" && cp -- "$mine" "$front/new" && sync "$front/new" &&
+            mv -fT "$front/new" "$front/authorized_keys" && sync "$front"
+    else
+        rm -f "$front/authorized_keys"                    # no list: nobody gets in, there either
+        [ ! -d "$front" ] || sync "$front"
+    fi
+}
+
+same() {
+    if [ -e "$mine" ]; then
+        [ -e "$front/authorized_keys" ] && [ "$(cat "$mine")" = "$(cat "$front/authorized_keys")" ]
+    else
+        [ ! -e "$front/authorized_keys" ]
+    fi
+}
+
+copy || exit 1
+while [ "$1" = settle ]; do
+    sleep 1
+    same && exit 0
+    copy || exit 1
+done

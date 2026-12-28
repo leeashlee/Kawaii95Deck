@@ -1,0 +1,9 @@
+[Unit]
+Description=RG DS+: the locked handheld takes %i's SSH keys
+# However often the list changes: at a limit, the watching would stop.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=%i
+ExecStart=/usr/local/bin/rgds-keys settle

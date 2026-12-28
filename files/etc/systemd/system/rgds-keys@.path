@@ -1,0 +1,7 @@
+[Unit]
+Description=RG DS+: watch %i's list of SSH keys
+# shell/safe.py starts it once the encrypted home is open: before that, it would watch the wrong one.
+
+[Path]
+PathChanged=/home/%i/.ssh/authorized_keys
+TriggerLimitIntervalSec=0
