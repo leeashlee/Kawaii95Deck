@@ -5,6 +5,7 @@ own, which also reads the state again every few seconds while Settings is open, 
 never waits. The slow ones (Wi-Fi, Tailscale) each get another, so the volume never waits for them.
 """
 import json, os, shutil, subprocess, threading, time
+import safe
 from keyboard import Keyboard, field
 from look import *
 
@@ -546,7 +547,7 @@ class Settings:
             release = dict(line.split("=", 1) for line in read("/etc/os-release").splitlines() if "=" in line)
             slot = "B" if "root-b" in read("/proc/cmdline") else "A"
             name, line, more = ("Fedora", f"Version {release.get('VERSION_ID', '?')}, running from slot {slot}.",
-                                "The bars show how much is used.")
+                                "Your files are encrypted." if safe.state() == "open" else "Your files aren't encrypted.")
         else:
             _, name, _, line, more, _ = rows[self.picked]
         window(w, 24, 434, 970, 302, TABS[self.tab].lower(), True, PICTURES[name])

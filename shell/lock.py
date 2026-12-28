@@ -9,15 +9,17 @@ at login, and again after a crash. Unlocked, it waits for a signal:
 - SIGUSR1: lock (rgds-lock now, which rgds-lock-screen.service runs just before sleep).
 - SIGUSR2: lock, and choose a new passphrase and combo once the old one is given.
 
+The passphrase also opens the user's encrypted files after a restart (safe.py). A recovery code, shown
+once, does too, and then asks for a new passphrase.
+
 ~/.config/rgds/lock.json has the combo, encrypted with the passphrase, so the card doesn't give
 either away: 4 presses alone would be guessed at once. While it's on, a hash of the combo is in RAM.
-There's no way in without the passphrase but to delete lock.json over SSH.
 
 SDL can't draw on a lock, so this talks to sway itself, and only uses SDL's drawing and fonts.
 """
-import collections, ctypes as c, hmac, json, os, select, signal, socket, subprocess, sys, threading, time
+import collections, ctypes as c, json, os, select, signal, socket, subprocess, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import sdl, vault
+import safe, sdl, vault
 from keyboard import Keyboard, field
 from look import *
 from pad import PASSPHRASE, SPOTS, Pad, draw_combo
@@ -26,29 +28,14 @@ from sway import BOTTOM, TOP
 
 FILE = os.path.join(os.path.dirname(CHOICE), "lock.json")
 RAM = os.path.join(os.environ["XDG_RUNTIME_DIR"], "rgds-lock")
-SEALED, LOCKED = os.path.join(RAM, "sealed.json"), os.path.join(RAM, "locked")   # LOCKED: for rgds-lock
+SEALED = os.path.join(RAM, "sealed.json")
+LOCKED, OPEN = os.path.join(RAM, "locked"), os.path.join(RAM, "open")   # for rgds-lock: Home can start at OPEN
 KEYS = {"l1": "backtab", "r1": "tab", **{k: k for k in ("up", "down", "left", "right", "a", "b", "x", "y")}}
+WRITTEN = 262, 300, 500, 110                                   # the button under the recovery code
 DELAY, AGAIN = 0.4, 0.08                                       # the D-pad held, on the keyboard (seconds)
 
 
 # --- the secrets
-
-def close_up(secret, data):
-    """data, encrypted with a passphrase or a combo (a list of words)."""
-    salt = os.urandom(16)
-    k = vault.pad_for(secret, salt, len(data))
-    box = bytes(a ^ b for a, b in zip(data, k))
-    return {"salt": salt.hex(), "box": box.hex(), "mac": hmac.digest(k[len(data):], box, "sha256").hex()}
-
-
-def open_up(secret, closed):
-    """The data, or None if that's not the secret."""
-    box = bytes.fromhex(closed["box"])
-    k = vault.pad_for(secret, bytes.fromhex(closed["salt"]), len(box))
-    if not hmac.compare_digest(hmac.digest(k[len(box):], box, "sha256").hex(), closed["mac"]):
-        return None
-    return bytes(a ^ b for a, b in zip(box, k))
-
 
 def store(path, what):
     vault.write(path, json.dumps(what).encode())
@@ -68,14 +55,14 @@ def wrong_so_far():
 
 
 def seal(combo):
-    store(SEALED, {**close_up(combo, b"open"), "wrong": 0})
+    store(SEALED, {**vault.close_up(combo, b"open"), "wrong": 0})
 
 
 def try_combo(combo):
     """A wrong one is counted before it's checked, so nothing can undo it."""
     s = load(SEALED)
     store(SEALED, {**s, "wrong": s["wrong"] + 1})
-    if open_up(combo, s):
+    if vault.open_up(combo, s):
         store(SEALED, {**s, "wrong": 0})
         return True
     if s["wrong"] + 1 >= vault.TRIES:
@@ -84,25 +71,78 @@ def try_combo(combo):
 
 
 def try_passphrase(passphrase):
-    combo = open_up([passphrase], load(FILE))
+    combo = vault.open_up([passphrase], load(FILE))
     if combo:
         seal(json.loads(combo))
     return bool(combo)
 
 
+def as_root(*what, say, timeout=120):
+    """rgds-root, given the secrets on stdin. The files' answers are safe.WRONG and so on."""
+    return subprocess.run(["sudo", "-n", "/usr/local/bin/rgds-root", *what], input="".join(s + "\n" for s in say),
+                          text=True, stdout=subprocess.PIPE, timeout=timeout)
+
+
 def sudo_password(old, new):
     """Make it the user's password too, which sudo asks for. False if the old one isn't it."""
     try:
-        return subprocess.run(["sudo", "-n", "/usr/local/bin/rgds-root", "password"], input=f"{old}\n{new}\n",
-                              text=True, timeout=30).returncode == 0
+        return as_root("password", say=(old, new), timeout=30).returncode == 0
     except (OSError, subprocess.TimeoutExpired) as err:
         print("lock: sudo's password:", type(err).__name__, flush=True)
         return False
 
 
+def opened():
+    """The user's home is there: Home can start. The sound's settings are in it too."""
+    if os.path.exists(OPEN):
+        return
+    with open(OPEN, "w"):
+        pass
+    if safe.state() == "open":
+        subprocess.run(["systemctl", "--user", "restart", "wireplumber"], timeout=30)
+
+
+def check(typed):
+    """False, or True, "combo" if it's right but there's no combo to go with it, "code" if it's the
+    recovery code."""
+    if not os.path.exists(safe.KEYS):
+        return try_passphrase(typed)
+    done = as_root("files", "open", say=(typed,)).returncode
+    if done == safe.WRONG:
+        return False
+    if done not in (0, safe.BY_CODE):
+        raise OSError("the files didn't open")
+    opened()
+    if done == safe.BY_CODE:
+        return "code"
+    try:
+        return try_passphrase(typed) or "combo"
+    except (OSError, ValueError, KeyError):
+        return "combo"
+
+
+def save(old, passphrase, combo):
+    """Returns what to tell the user, if anything, and the recovery code, if there's a new one."""
+    now, line, code = safe.state(), "", ""
+    if now == "none" and not os.path.exists(FILE):
+        done = as_root("files", "make", say=(passphrase,), timeout=300)
+        if done.returncode not in (0, safe.CANT):
+            raise OSError("the files couldn't be encrypted")
+        code = done.stdout.strip()
+        now = "made" if code else "none"
+        line = "" if code else "This kernel can't encrypt your files."
+    elif now == "open" and as_root("files", "change", say=(old, passphrase)).returncode:
+        raise OSError("the passphrase couldn't be changed")
+    choose(passphrase, combo)
+    if now in ("none", "plain") and not sudo_password(old, passphrase):
+        line = "But sudo keeps its old password."
+    opened()
+    return line, code
+
+
 def choose(passphrase, combo):
     os.makedirs(os.path.dirname(FILE), exist_ok=True)
-    store(FILE, close_up([passphrase], json.dumps(combo).ljust(64).encode()))
+    store(FILE, vault.close_up([passphrase], json.dumps(combo).ljust(64).encode()))
     seal(combo)
 
 
@@ -344,6 +384,9 @@ class Lock:
             os.unlink(LOCKED)
         except FileNotFoundError:
             pass
+        self.code, self.sure = "", False                       # the recovery code, until it's written down
+        if os.path.exists(FILE) and safe.state() != "closed":
+            opened()                                           # not encrypted, or this is a restart
         self.heard, self.bell = os.pipe()                      # threads and signals ring it
         os.set_blocking(self.bell, False)
         self.asked = None                                      # "lock" or "change", from a signal
@@ -371,6 +414,10 @@ class Lock:
         self.pad.take(True)
 
     def unlock(self):
+        if self.code:
+            self.sure = False
+            self.turn("code", "Your recovery code")
+            return
         self.turn("busy", "Welcome back")
         self.pad.take(False)
         self.sway.take_down()
@@ -410,7 +457,7 @@ class Lock:
     # --- unlocking ---------------------------------------------------------------------------
 
     def begin(self):
-        if not os.path.exists(FILE):
+        if not os.path.exists(FILE) and not os.path.exists(safe.KEYS):
             self.set_up()
         elif wrong_so_far() is None or self.changing:
             self.passphrase()
@@ -439,15 +486,22 @@ class Lock:
                     self.passphrase(f"That didn't work: {type(right).__name__}.", True, typed)
                 elif not right:
                     self.passphrase("That's not it. Fix it or type it again, no limit.", True, typed)
+                elif right == "code":
+                    self.old = typed
+                    self.set_up("That was the code. Now a new passphrase.")
                 elif self.changing:
                     self.old = typed
                     self.set_up()
+                elif right == "combo":
+                    self.old = typed
+                    self.set_combo(typed)
                 else:                                          # in case it couldn't be set before
                     threading.Thread(target=sudo_password, args=(typed, typed), daemon=True).start()
                     self.unlock()
-            self.work("Checking...", lambda: try_passphrase(typed), then)
+            self.work("Checking...", lambda: check(typed), then)
         old = "The old one first. Back leaves it as it is."
-        self.ask_text("Your passphrase", line or (old if self.changing else "The one for this lock screen."), given,
+        usual = "Or the recovery code, if you forgot it." if os.path.exists(safe.KEYS) else "The one for this lock screen."
+        self.ask_text("Your passphrase", line or (old if self.changing else usual), given,
                       self.stay if self.changing or wrong_so_far() is not None else None, bad, "open", typed)
 
     def stay(self):
@@ -464,7 +518,7 @@ class Lock:
             if len(first) < vault.SHORTEST:
                 self.set_up(f"Too short: at least {vault.SHORTEST} characters.", True)
                 return
-            self.ask_text("Type it once more", "There's no way in without it.", lambda again: (
+            self.ask_text("Type it once more", "Don't forget it.", lambda again: (
                 self.set_combo(first) if again == first else
                 self.set_up("Those two weren't the same. Start over.", True)), self.set_up)
         self.ask_text("Choose a passphrase", line, chosen, back, bad)
@@ -472,19 +526,19 @@ class Lock:
     def set_combo(self, passphrase, line="They unlock it after sleep.", bad=False):
         def then(done):
             if isinstance(done, Exception):
-                self.set_up("It couldn't be saved. Try again.", True)
-            elif not done:
-                self.work("Saved", lambda: time.sleep(4), lambda _: self.unlock(), "But sudo keeps its old password.")
+                again = self.set_up if safe.state() in ("none", "plain") else self.passphrase
+                again("It couldn't be saved. Try again.", True)
+                return
+            line, code = done
+            self.code = code or self.code
+            if line:
+                self.work("Saved", lambda: time.sleep(4), lambda _: self.unlock(), line)
             else:
                 self.unlock()
 
-        def save(combo):
-            choose(passphrase, combo)
-            return sudo_password(self.old, passphrase)
-
         def twice(first):
             self.ask_combo("The same again", "To be sure.", lambda again: (
-                self.work("Saving...", lambda: save(first), then) if again == first else
+                self.work("Saving...", lambda: save(self.old, passphrase, first), then) if again == first else
                 self.set_combo(passphrase, "Those two weren't the same. Start over.", True)), self.set_up)
         self.ask_combo(f"Choose {vault.PRESSES} presses", line, twice, self.set_up, bad=bad)
 
@@ -496,6 +550,15 @@ class Lock:
             self.add(name)
         elif self.screen == "text" and name in KEYS:
             self.typed(self.keys.button(KEYS[name], False))
+        elif self.screen == "code" and name == "a":
+            self.written()
+
+    def written(self):
+        """The recovery code goes for good, so it takes two presses."""
+        if self.sure:
+            self.code = ""
+            self.unlock()
+        self.sure = True
 
     def add(self, name):
         if name == "start":
@@ -521,6 +584,8 @@ class Lock:
     def handle(self, got):
         if self.screen == "text" and got[0] != "shown":
             self.typed(self.keys.handle(got))
+        elif self.screen == "code" and got[0] == "tap" and got[1] == "bottom" and inside(got, *WRITTEN):
+            self.written()
         elif self.screen == "combo" and got[0] == "tap" and got[1] == "bottom":
             if inside(got, *START):
                 self.back() if self.back else self.sleep()
@@ -570,6 +635,8 @@ class Lock:
         strip(w, "locked", (clock, battery, vpn, wifi) if self.screen == "text" else (battery, vpn, wifi))
         if self.screen == "text":
             self.top_text(w)
+        elif self.screen == "code":
+            self.top_code(w)
         else:
             self.top_clock(w, clock, date)
         w.send()
@@ -579,6 +646,12 @@ class Lock:
         w = self.bottom
         if self.screen == "combo":
             draw_combo(w, "unlock" if self.other else "combo", "Back" if self.back else "Sleep", self.other)
+        elif self.screen == "code":
+            ground(w)
+            window(w, 24, 20, 970, 632, "recovery", True, "shield")
+            w.text(512, 150, "It won't be shown again. Sure?" if self.sure else "Is it on paper?", INK, 40, "middle")
+            button(w, *WRITTEN)
+            w.text(512, 337, "Yes, I have it" if self.sure else "I wrote it down", INK, 36, "middle")
         else:
             ground(w)
             window(w, 24, 20, 970, 632, "unlock", True, "shield")
@@ -606,6 +679,16 @@ class Lock:
         w.text(64, 262, self.line, GOLD if self.bad else SOFT, 26)
         field(w, 64, 312, 890, 200, "•" * len(text) if self.hidden else text, self.keys.at)
         hint(w, 64, 540, "(L) (R) move the cursor", SOFT)
+
+    def top_code(self, w):
+        window(w, 24, 84, 970, 652, "recovery.exe", picture="key")
+        w.text(512, 176, self.title, INK, 48, "middle")
+        w.text(512, 256, "It opens your files if you forget the passphrase.", SOFT, 26, "middle")
+        well(w, 64, 312, 890, 220)
+        for i, part in enumerate((self.code[:14], self.code[15:])):
+            w.text(512, 342 + i * 88, part, INK, 64, "middle", face="text")
+        w.text(512, 570, "Write it down, and keep it away from the handheld.", INK, 26, "middle")
+        w.text(512, 616, "Without either, your files are lost.", GOLD, 26, "middle")
 
     # --- going on ----------------------------------------------------------------------------
 

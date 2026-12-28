@@ -79,6 +79,23 @@ def pad_for(combo, salt, length):
                           maxmem=2**27, dklen=length + 32)
 
 
+def close_up(secret, data):
+    """data, encrypted with a passphrase or a combo (a list of words)."""
+    salt = os.urandom(16)
+    k = pad_for(secret, salt, len(data))
+    box = bytes(a ^ b for a, b in zip(data, k))
+    return {"salt": salt.hex(), "box": box.hex(), "mac": hmac.digest(k[len(data):], box, "sha256").hex()}
+
+
+def open_up(secret, closed):
+    """The data, or None if that's not the secret."""
+    box = bytes.fromhex(closed["box"])
+    k = pad_for(secret, bytes.fromhex(closed["salt"]), len(box))
+    if not hmac.compare_digest(hmac.digest(k[len(box):], box, "sha256").hex(), closed["mac"]):
+        return None
+    return bytes(a ^ b for a, b in zip(box, k))
+
+
 def seal(key, combo):
     """Keep the key in RAM, encrypted with the combo."""
     salt = os.urandom(16)

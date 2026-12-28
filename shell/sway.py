@@ -158,4 +158,4 @@ class Sway:
         self.run(*(f"workspace {space}" for space in HOME.values()), f"focus output {BOTTOM}")
 
     def open(self, command):
-        self.run(f"exec {command}")
+        self.run(f"exec env -C ~ {command}")                  # sway's own folder is the home from before the lock opened

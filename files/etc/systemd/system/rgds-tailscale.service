@@ -1,0 +1,12 @@
+[Unit]
+Description=RG DS+: start Tailscale, if its login isn't encrypted
+# If it is, tailscaled starts once the lock screen's passphrase has opened it (shell/safe.py).
+# tailscaled itself isn't enabled.
+ConditionPathExists=/var/lib/rgds/plain
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block start tailscaled
+
+[Install]
+WantedBy=multi-user.target

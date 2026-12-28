@@ -12,6 +12,9 @@ program's options from outside.
   tailscale up|down|login
   password                             the user's password: the old one and the new one, a line each
                                        on stdin. The old one isn't looked at if there's none yet.
+  files make|open|change|new-code      the encrypted folder (rgds-shell/safe.py). On stdin, a line each:
+                                       the passphrase (or the recovery code), and for change the new one
+In a terminal, the last two ask for what they need.
 """
 import ctypes, getpass, json, os, pwd, subprocess, sys, time, uuid
 
@@ -22,6 +25,7 @@ CONNECTIONS = "/etc/NetworkManager/system-connections"
 # rules (it works without them). --ssh lets you reach the handheld with Tailscale SSH too.
 TAILSCALE = "--ssh", "--netfilter-mode=off", "--hostname=rgds"
 SHORTEST, LONGEST = 8, 500
+sys.path.append("/usr/local/lib/rgds-shell")                   # root's, like this file
 
 
 def run(*cmd, timeout=60, **more):
@@ -83,20 +87,46 @@ def wifi_new():
     return False
 
 
-def password():
-    user = pwd.getpwuid(int(os.environ["SUDO_UID"])).pw_name    # sudo says who asks
+def asker():
+    """Who asks, says sudo. Never root."""
+    user = pwd.getpwuid(int(os.environ["SUDO_UID"]))
+    if user.pw_uid < 1000:
+        sys.exit("This is for the handheld's user.")
+    return user
+
+
+def secrets(*questions):
+    """A line for each, from stdin or asked for in the terminal. The one called new is checked."""
     if sys.stdin.isatty():
-        old, new = getpass.getpass("Old password (Enter if there's none): "), getpass.getpass("New password: ")
-        if new != getpass.getpass("Once more: "):
-            print("Those two weren't the same.", file=sys.stderr)
-            return False
+        said = [getpass.getpass(q + ": ") for q in questions]
+        if questions[-1].startswith("New") and said[-1] != getpass.getpass("Once more: "):
+            sys.exit("Those two weren't the same.")
     else:
-        old, new = (sys.stdin.read(4096).split("\n") + [""])[:2]
-    if user == "root" or not plain(new, LONGEST) or len(new) < SHORTEST:
-        print(f"At least {SHORTEST} characters.", file=sys.stderr)
-        return False
+        said = (sys.stdin.read(4096).split("\n") + [""] * len(questions))[:len(questions)]
+    if questions[-1].startswith("New") and not (plain(said[-1], LONGEST) and len(said[-1]) >= SHORTEST):
+        sys.exit(f"At least {SHORTEST} characters.")
+    return said
+
+
+def files(what):
+    import safe
+    user = asker()
+    if what == "make":
+        return safe.make(user, *secrets("New passphrase"))
+    if not os.path.exists(safe.KEYS):
+        sys.exit("The files aren't encrypted.")
+    if what == "change":
+        return safe.change(user, *secrets("Passphrase or recovery code", "New passphrase"))
+    secret, = secrets("Passphrase or recovery code")
+    return safe.open_safe(user, secret) if what == "open" else safe.change_code(secret)
+
+
+def password():
+    import safe
+    user = asker()
+    old, new = secrets("Old password (Enter if there's none)", "New password")
     with open("/etc/shadow") as f:
-        now = next(line.split(":")[1] for line in f if line.startswith(user + ":"))
+        now = next(line.split(":")[1] for line in f if line.startswith(user.pw_name + ":"))
     if now.strip("!*"):                                        # there's one, so the old one must be right
         crypt = ctypes.CDLL("libcrypt.so.2").crypt
         crypt.restype, crypt.argtypes = ctypes.c_char_p, (ctypes.c_char_p, ctypes.c_char_p)
@@ -106,7 +136,7 @@ def password():
             return False
         if old == new:
             return True
-    return run("chpasswd", input=f"{user}:{new}\n", text=True)
+    return safe.set_password(user, new)
 
 
 DOES = {
@@ -124,6 +154,7 @@ DOES = {
     ("tailscale", "down"): lambda: run("tailscale", "down"),
     ("tailscale", "login"): lambda: run("tailscale", "up", "--qr", *TAILSCALE, timeout=None),
     ("password",): password,
+    **{("files", what): lambda what=what: files(what) for what in ("make", "open", "change", "new-code")},
 }
 
 if __name__ == "__main__":
@@ -136,4 +167,4 @@ if __name__ == "__main__":
         ok = wifi_join(asked[1])
     else:
         sys.exit(__doc__)
-    sys.exit(0 if ok else 1)
+    sys.exit(ok if type(ok) is int else 0 if ok else 1)

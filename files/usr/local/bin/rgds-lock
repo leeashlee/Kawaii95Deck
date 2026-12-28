@@ -2,7 +2,9 @@
 # The lock screen (/usr/local/lib/rgds-shell/lock.py).
 #
 #   rgds-lock           at login, from the sway config: lock, then start Home behind it. If the lock
-#                       crashes the screens stay locked, and it's started again.
+#                       crashes the screens stay locked, and it's started again. Home, the on-screen
+#                       keyboard and the volume bar read their settings in the user's home, so they
+#                       wait until the first passphrase has opened it.
 #   rgds-lock now       lock at once, and wait until it's done (rgds-lock-screen.service)
 #   rgds-lock change    choose a new passphrase and combo (in the Y menu)
 #
@@ -23,14 +25,22 @@ change)
 esac
 
 locked="${XDG_RUNTIME_DIR:?}/rgds-lock/locked"
+open="$XDG_RUNTIME_DIR/rgds-lock/open"
 swaymsg -q mode starting
-rm -f "$locked"
+rm -f "$locked" "$open"
 (
     until [ -e "$locked" ]; do
         [ -S "$SWAYSOCK" ] || exit 0
         sleep 0.1
     done
     swaymsg -q mode default
+    until [ -e "$open" ]; do
+        [ -S "$SWAYSOCK" ] || exit 0
+        sleep 0.1
+    done
+    cd || exit 1                              # sway is still in the home from before it was opened
+    rgds-osk &
+    rgds-wob &
     exec rgds-home
 ) &
 tries=0
