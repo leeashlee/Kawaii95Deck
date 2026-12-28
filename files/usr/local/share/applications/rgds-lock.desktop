@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Change lock
+Comment=A new passphrase and combo for the lock screen
+Exec=rgds-lock change
+Terminal=false

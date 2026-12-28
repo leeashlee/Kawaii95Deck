@@ -71,7 +71,7 @@ if [ -d /src/cyberdeck/shell/icons ]; then                 # the art isn't in gi
 else
     echo "No shell/icons: the shell will show empty boxes for them."
 fi
-for f in home notes youtube web page; do chmod 0755 "$R/usr/local/lib/rgds-shell/$f.py"; done
+for f in lock home notes youtube web page; do chmod 0755 "$R/usr/local/lib/rgds-shell/$f.py"; done
 for f in "$R"/usr/local/lib/rgds-shell/*.py; do          # ready-made bytecode: it starts sooner
     chroot "$R" python3 -m py_compile "${f#"$R"}"
 done
@@ -102,7 +102,7 @@ install -d -m 0700 -o 1000 -g 1000 "$R/home/$USER_NAME/.ssh"
 install -m 0600 -o 1000 -g 1000 /src/fedora-kernel/authorized_keys "$R/home/$USER_NAME/.ssh/authorized_keys"
 
 say "Services"
-chroot "$R" systemctl -q enable greetd rgds-lock-notes NetworkManager sshd tailscaled systemd-resolved \
+chroot "$R" systemctl -q enable greetd rgds-lock-notes rgds-lock-screen NetworkManager sshd tailscaled systemd-resolved \
     rgds-padmap rgds-wifi-import rgds-boot-good
 chroot "$R" systemctl -q set-default graphical.target
 chroot "$R" systemctl --global -q enable rgds-speakers-keepalive rgds-audio-switch

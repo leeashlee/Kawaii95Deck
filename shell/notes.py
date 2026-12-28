@@ -4,30 +4,15 @@
 Locked, it takes the gamepad from rgds-padmap, so every button can be part of the combo. Locking
 (SIGUSR1, which rgds-lock-notes.service sends just before sleep, or the Lock button) hides the note
 at once, saves it, and forgets both it and the key; the combo brings it back where it was.
-A note saves itself while you type. RGDS_NOTES_PAD is for testing, as are vault.py's.
+A note saves itself while you type. pad.py's RGDS_NOTES_PAD is for testing, as are vault.py's.
 """
-import collections, functools, os, re, select, signal, sys, threading, time, types
+import collections, functools, os, re, signal, sys, threading, time, types
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import evdev
-from evdev import ecodes as e
 import sdl, sway, vault
 from keyboard import Keyboard, field
 from look import *
+from pad import PASSPHRASE, SPOTS, Pad, draw_combo
 
-PAD = os.environ.get("RGDS_NOTES_PAD", "gpio-keys-control")
-NAMES = {e.BTN_DPAD_UP: "up", e.BTN_DPAD_DOWN: "down", e.BTN_DPAD_LEFT: "left",
-         e.BTN_DPAD_RIGHT: "right", e.BTN_EAST: "a", e.BTN_SOUTH: "b", e.BTN_NORTH: "x",
-         e.BTN_WEST: "y", e.BTN_TL: "l1", e.BTN_TR: "r1", e.BTN_TL2: "l2", e.BTN_TR2: "r2",
-         e.BTN_START: "start", e.BTN_SELECT: "select", e.KEY_HOME: "home"}
-# The combo's buttons on the touch screen: (name, words, x, y, width, height)
-SPOTS = [("l1", "L1", 67, 160, 150, 72), ("l2", "L2", 227, 160, 150, 72),
-         ("r2", "R2", 641, 160, 150, 72), ("r1", "R1", 801, 160, 150, 72),
-         ("up", "up", 173, 262, 100, 100), ("left", "left", 67, 368, 100, 100),
-         ("right", "right", 279, 368, 100, 100), ("down", "down", 173, 474, 100, 100),
-         ("x", "X", 745, 262, 100, 100), ("y", "Y", 639, 368, 100, 100),
-         ("a", "A", 851, 368, 100, 100), ("b", "B", 745, 474, 100, 100),
-         ("start", "Clear", 430, 382, 164, 72)]
-PASSPHRASE = 700, 695, 300, 60
 NEW, CHANGE = (49, 582, 300, 56), (369, 582, 300, 56)
 LIST, ROW = 5, 96
 PAUSE = 1.5                                                    # seconds without typing: save
@@ -66,49 +51,9 @@ def row_of(rows, at):
     return low
 
 
-class Pad:
-    """The gamepad, taken from rgds-padmap while a combo is asked for and Notes is in front."""
-    def __init__(self):
-        self.want, self.pressed, self.wanted = False, collections.deque(), threading.Event()
-        threading.Thread(target=self.listen, daemon=True).start()
-
-    def take(self, want):
-        self.want = want
-        if want:
-            self.wanted.set()
-
-    def listen(self):
-        pad, mine = None, False
-        while True:
-            if not self.want and not mine:
-                self.wanted.wait()
-                self.wanted.clear()
-            try:
-                if not pad:
-                    pad = next((d for d in map(evdev.InputDevice, evdev.list_devices()) if d.name == PAD), None)
-                    if not pad:
-                        time.sleep(1)
-                        continue
-                if self.want and not mine and not pad.active_keys():   # else padmap would miss
-                    pad.grab()                                         # the release
-                    mine = True
-                elif mine and not self.want:
-                    mine = False
-                    pad.ungrab()
-                if select.select([pad], [], [], 0.05)[0]:
-                    for ev in list(pad.read()):
-                        if mine and self.want and ev.type == e.EV_KEY and ev.value == 1 and ev.code in NAMES:
-                            self.pressed.append(NAMES[ev.code])
-                            sdl.wake()
-            except (OSError, SystemError) as err:   # evdev raises either
-                print("notes: gamepad:", err, flush=True)
-                pad, mine = None, False                        # it went away: look for it again
-                time.sleep(1)
-
-
 class Notes:
     def __init__(self, top, bottom):
-        self.top, self.bottom, self.pad = top, bottom, Pad()
+        self.top, self.bottom, self.pad = top, bottom, Pad(sdl.wake)
         self.focused, self.now, self.over = set(), status(), False
         self.key = None                                        # the notes' key, while unlocked
         self.note, self.trouble = None, ""                     # the open note: its name, its keyboard
@@ -576,17 +521,7 @@ class Notes:
         w.text(512, 310, "One moment...", SOFT, 32, "middle")
 
     def bottom_combo(self, w):
-        window(w, 24, 20, 970, 632, "unlock" if self.title.endswith("locked") else "combo", True, "shield")
-        sticker(w, 886, 0, "bear")
-        sticker(w, 448, 488, "plant", 128)
-        w.text(512, 98, "Use the real buttons, or tap these.", SOFT, 30, "middle")
-        for _, words, x, y, width, height in SPOTS:
-            button(w, x, y, width, height)
-            w.text(x + width // 2, y + height // 2 - 19, words, INK, 30, "middle")
-        taskbar(w, "Close", ())
-        if self.other:
-            button(w, *PASSPHRASE)
-            w.text(850, 707, "Use passphrase", INK, 30, "middle")
+        draw_combo(w, "unlock" if self.title.endswith("locked") else "combo", "Close", self.other)
 
     def bottom_list(self, w):
         window(w, 24, 20, 970, 632, "your notes", picture="notes")

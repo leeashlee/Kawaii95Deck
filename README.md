@@ -30,6 +30,9 @@ nibOS stays on the first one, so you can always go back to it.
 - **Terminal**: a plain shell.
 - **Settings**: sound, brightness, Wi-Fi, Tailscale, battery and power.
 
+A **lock screen** covers it all after a restart and after sleep. A passphrase opens it after a
+restart, a quick four-button combo after sleep.
+
 There are three themes: Dawn, Retro Girly and Moon. Change them from the Start menu.
 
 ### Buttons
@@ -55,6 +58,9 @@ Home's own apps change a few of these.
 
 - **A forgotten Notes passphrase can't be recovered.** To back your notes up, copy the whole `notes`
   folder from the card, hidden files included.
+- **The lock screen doesn't protect the card itself.** Nothing on it is encrypted except your notes, so
+  someone who takes the card out can read the rest.
+- It locks when it sleeps. Left on and awake, it stays open.
 - The user has no password and can use `sudo` without one. You log in over SSH with your key.
 - There is no firewall, because the kernel doesn't support one.
 
@@ -209,14 +215,15 @@ sudo reboot
 
 ### 6. First start
 
-The handheld starts straight into Home. Wi-Fi networks saved in nibOS are added by themselves; you
+The lock screen asks you to choose a passphrase and a four-button combo, and then Home opens. Change them
+later with **Change lock** in the Y menu. Wi-Fi networks saved in nibOS are added by themselves; you
 can add others in Settings → Network. The address for SSH is there too:
 
 ```bash
 ssh your-user-name@the-address
 ```
 
-Once Home has been up for about 20 seconds, the slot is marked as working and starts every time.
+About 20 seconds after the handheld has started, the slot is marked as working and starts every time.
 You can delete the two files you copied from `/data`.
 
 ### Going back, updating and problems
@@ -225,6 +232,9 @@ You can delete the two files you copied from `/data`.
   also hold **A** while powering on, which starts nibOS that one time.
 - **Go back to nibOS:** Start → Switch to nibOS. To return, run `sudo nibos-bootctl try B` in nibOS
   and restart.
+- **You forgot the lock's passphrase, or the lock screen can't start:** log in over SSH from your computer.
+  To choose a new passphrase, run `rm ~/.config/rgds/lock.json` and restart. To see why it can't start, run
+  `journalctl -t sway`.
 - **Update Kawaii95Deck:** get the new code, build again, switch to nibOS and repeat step 5. You only
   need `write-fit` again if you rebuilt the kernel.
 - **Don't update nibOS from inside nibOS** while you want to keep this: its updates are written to

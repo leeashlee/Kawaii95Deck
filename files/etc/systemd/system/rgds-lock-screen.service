@@ -1,0 +1,13 @@
+[Unit]
+Description=RG DS+: lock the screens before sleep
+# Before sleep.target, so before systemd freezes the apps, as rgds-lock-notes.service: on waking
+# the lock is already there.
+DefaultDependencies=no
+Before=sleep.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rgds-lock now
+
+[Install]
+WantedBy=sleep.target
