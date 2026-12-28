@@ -1,0 +1,5 @@
+# sudo asks for the password: the lock screen's passphrase, unless you changed it with passwd.
+%wheel ALL=(ALL) ALL
+# What the buttons do without it: Settings, the Start menu, the Tailscale login. rgds-root does
+# only what it lists, so this doesn't open the rest.
+%wheel ALL=(root) NOPASSWD: /usr/local/bin/rgds-root

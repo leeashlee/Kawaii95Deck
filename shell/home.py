@@ -42,10 +42,9 @@ COMPANIONS = {"rgds-videos": ("mpv",), "youtube": ("youtube-video",), "web": ("r
 # rgds-padmap, which darkens the screens at once, or a command).
 POWER = [
     ("Sleep", "", "sleep"),
-    ("Restart", "Again to restart", "sudo -n systemctl reboot"),
-    ("Power off", "Again to power off", "sudo -n systemctl poweroff"),
-    ("Switch to nibOS", "Again for nibOS",
-     "sudo -n /usr/local/bin/nibos-bootctl try A && sudo -n systemctl reboot"),
+    ("Restart", "Again to restart", "sudo -n /usr/local/bin/rgds-root restart"),
+    ("Power off", "Again to power off", "sudo -n /usr/local/bin/rgds-root power-off"),
+    ("Switch to nibOS", "Again for nibOS", "sudo -n /usr/local/bin/rgds-root nibos"),
 ]
 PICTURES = "theme", "sleep", "heart", "power", "nibos"            # the rows' icons
 WARN = {"Switch to nibOS": "nibOS will then start every time."}  # shown up top while it asks

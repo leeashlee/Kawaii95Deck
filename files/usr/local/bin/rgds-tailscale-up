@@ -1,8 +1,6 @@
 #!/bin/sh
 # The Tailscale login tile: shows a QR code to scan with your phone, once.
-# --netfilter-mode=off: the kernel has no nftables/iptables, so tailscaled can't add firewall
-# rules (it works without them). --ssh lets you reach the handheld with Tailscale SSH too.
-sudo tailscale up --qr --ssh --netfilter-mode=off --hostname=rgds
+sudo -n /usr/local/bin/rgds-root tailscale login
 tailscale status
 echo
 echo "Press Enter to close."

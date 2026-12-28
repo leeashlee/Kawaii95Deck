@@ -15,7 +15,7 @@ There's no way in without the passphrase but to delete lock.json over SSH.
 
 SDL can't draw on a lock, so this talks to sway itself, and only uses SDL's drawing and fonts.
 """
-import collections, ctypes as c, hmac, json, os, select, signal, socket, sys, threading, time
+import collections, ctypes as c, hmac, json, os, select, signal, socket, subprocess, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import sdl, vault
 from keyboard import Keyboard, field
@@ -88,6 +88,16 @@ def try_passphrase(passphrase):
     if combo:
         seal(json.loads(combo))
     return bool(combo)
+
+
+def sudo_password(old, new):
+    """Make it the user's password too, which sudo asks for. False if the old one isn't it."""
+    try:
+        return subprocess.run(["sudo", "-n", "/usr/local/bin/rgds-root", "password"], input=f"{old}\n{new}\n",
+                              text=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired) as err:
+        print("lock: sudo's password:", type(err).__name__, flush=True)
+        return False
 
 
 def choose(passphrase, combo):
@@ -354,7 +364,7 @@ class Lock:
 
     def lock(self, change=False):
         """Lock, or start over if it's locked already: whatever was going on, it's not unlocked."""
-        self.changing = change
+        self.changing, self.old = change, ""
         self.begin()
         if not self.sway.lock:
             self.sway.put_up()
@@ -373,9 +383,9 @@ class Lock:
         self.keys, self.got, self.other = None, [], None
         self.pad.pressed.clear()
 
-    def work(self, title, job, then):
+    def work(self, title, job, then, line=""):
         """Do something slow on a thread, then go on with what it returned."""
-        self.turn("busy", title)
+        self.turn("busy", title, line)
         count = self.count
 
         def slow():
@@ -430,8 +440,10 @@ class Lock:
                 elif not right:
                     self.passphrase("That's not it. Fix it or type it again, no limit.", True, typed)
                 elif self.changing:
+                    self.old = typed
                     self.set_up()
-                else:
+                else:                                          # in case it couldn't be set before
+                    threading.Thread(target=sudo_password, args=(typed, typed), daemon=True).start()
                     self.unlock()
             self.work("Checking...", lambda: try_passphrase(typed), then)
         old = "The old one first. Back leaves it as it is."
@@ -445,7 +457,7 @@ class Lock:
 
     # --- choosing ----------------------------------------------------------------------------
 
-    def set_up(self, line="Several words. You type it after a restart.", bad=False):
+    def set_up(self, line="Several words, for restarts and for sudo.", bad=False):
         back = self.unlock if self.changing else None          # the old one was right, and stays
 
         def chosen(first):
@@ -458,15 +470,21 @@ class Lock:
         self.ask_text("Choose a passphrase", line, chosen, back, bad)
 
     def set_combo(self, passphrase, line="They unlock it after sleep.", bad=False):
-        def then(wrong):
-            if wrong:
+        def then(done):
+            if isinstance(done, Exception):
                 self.set_up("It couldn't be saved. Try again.", True)
+            elif not done:
+                self.work("Saved", lambda: time.sleep(4), lambda _: self.unlock(), "But sudo keeps its old password.")
             else:
                 self.unlock()
 
+        def save(combo):
+            choose(passphrase, combo)
+            return sudo_password(self.old, passphrase)
+
         def twice(first):
             self.ask_combo("The same again", "To be sure.", lambda again: (
-                self.work("Saving...", lambda: choose(passphrase, first), then) if again == first else
+                self.work("Saving...", lambda: save(first), then) if again == first else
                 self.set_combo(passphrase, "Those two weren't the same. Start over.", True)), self.set_up)
         self.ask_combo(f"Choose {vault.PRESSES} presses", line, twice, self.set_up, bad=bad)
 
